@@ -45,7 +45,7 @@
     "enabled": true,
     "url": "http://100.124.105.40:8788/api/telemetry/sync",
     "token_file": "data/sync_token.txt",
-    "vm_label": "VSPHONE_01",
+    "vm_label": "",
     "interval_seconds": 30.0
   }
 }

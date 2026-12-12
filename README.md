@@ -25,20 +25,21 @@ Sem dependências externas: usa apenas Python 3 padrão no Mac e no Termux.
 
 ## 2. Em cada VM VSPhone nova (Termux com root)
 
-Um único comando no Termux:
+Se estiver usando o túnel (`TUNEL PAINEL VSPHONE.command`), ele já imprime o comando completo pronto com `--panel-url` e `--token` (nesse caso o setup só pergunta a key do Banana Hub — ou **0 perguntas** se adicionar `--key SUA_KEY`).
+
+Ou rode diretamente no Termux:
 
 ```bash
 pkg update -y && pkg install -y git python && git clone https://github.com/viniciusdematos/vsphone-termux.git ~/vsphone-termux && cd ~/vsphone-termux && bash bootstrap.sh
 ```
 
-O `bootstrap.sh` instala os comandos globais `vsphone` e `watchdog-vs` e abre o wizard (`vsphone setup`):
-1. Configura `vm_label` (`VSPHONE_01`, `VSPHONE_02`...), URL do Painel VSPhone (`http://<IP-TAILSCALE-MAC>:8788/api/telemetry/sync`), token `panel/data/sync_token.txt` e Discord Webhook (opcional).
-2. Instala o **Arceus X** detectando automaticamente o `.apk` colocado em `/sdcard/Download/` (ou aceitando caminho manual / URL direta `.apk`), detectando o pacote recém-instalado e salvando em `monitor_termux.json`.
-   *(Nota: a API pública do Gofile agora retorna `401 error-notPremium` para contas gratuitas; por isso o fluxo padrão é baixar o `.apk` para `/sdcard/Download/` na VM e instalar via `vsphone setup` ou `vsphone install-arceus --scan-downloads`.)*
-3. Loga a conta no Arceus X **puxando automaticamente o próximo clone livre do Painel VSPhone** (sem precisar colar cookie na mão no Termux; já marca `vm_label` e muda o status para `upando`), ou aceita cookie manual.
-4. Instala o script padrão do **Banana Hub** em `/sdcard/Arceus X/Autoexec/text.txt` com a key individual daquela VM.
-5. Aplica o pacote completo de otimização de RAM (`lua/ClientAppSettings.json`, `lua/00_lite_optimizer.lua` com 3D OFF + FPS 12 pós-boot, `lua/watchdog_telemetry.lua`, desativação de `:personaIsolate`/`:isolate` e debloat seguro com GMS + os 4 providers juntos).
-6. Inicia o watchdog em background.
+O `bootstrap.sh` instala os comandos globais `vsphone` e `watchdog-vs`, repassa quaisquer flags (`--panel-url`, `--token`, `--key`, `--no-start`...) e executa o **setup rápido (`vsphone setup`)** quase sem perguntas:
+1. **Numeração de VM automática (`VSPHONE_01`, `VSPHONE_02`...):** não pergunta label da VM; o próprio Painel VSPhone atribui o próximo número livre ao puxar a conta (ou gera um ID local único se o painel estiver `off`).
+2. **Conexão com o Painel automática:** usa `--panel-url`/`--token` se informados, ou detecta automaticamente se a URL salva (ex.: Tailscale) já responde sem perguntar nada.
+3. **Arceus X automático:** se já estiver instalado, mantém; se não estiver e houver `.apk` em `/sdcard/Download/`, instala direto sem menu.
+4. **Login automático:** puxa o próximo clone livre do estoque do Painel VSPhone e injeta o cookie (se a VM já tiver conta configurada, mantém; para trocar use `vsphone login --from-panel` ou `--relogin`).
+5. **Banana Hub:** pede a key apenas se ainda não houver key instalada nem `--key`.
+6. **Otimização de RAM + Watchdog:** aplica o pacote completo de RAM (`ClientAppSettings.json`, `00_lite_optimizer.lua`, `watchdog_telemetry.lua`, isolate e debloat) e inicia o watchdog em background automaticamente (use `--no-optimize`, `--no-start` ou `--advanced` se quiser responder tudo manualmente).
 
 ---
 
@@ -58,6 +59,7 @@ vsphone login                     # cola cookie .ROBLOSECURITY manualmente
 vsphone set-key                   # define/troca a key do Banana Hub desta VM
 vsphone set-key --show            # mostra a key mascarada
 vsphone set-panel-url <URL>       # atualiza a URL do túnel HTTPS do painel (ex: https://xxx.trycloudflare.com)
+vsphone set-webhook <URL|off>     # configura ou desativa o Webhook do Discord (fora do setup padrão)
 vsphone install-arceus --scan-downloads  # instala o .apk mais recente de /sdcard/Download/ (ou --apk / --url)
 vsphone optimize                  # reaplica pacote de RAM (ou --restore para reverter)
 vsphone update                    # git pull --ff-only + atualiza Lua/FFlags + reinicia watchdog

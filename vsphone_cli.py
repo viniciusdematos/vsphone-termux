@@ -48,6 +48,49 @@ def _save_secret_file(path: Path, value: str) -> None:
     os.chmod(path, 0o600)
 
 
+def _resolve_cfg_rel_path(cfg_path: Path, raw_rel: str) -> Path:
+    p = Path(raw_rel)
+    if p.is_absolute():
+        return p
+    return cfg_path.resolve().parent / p
+
+
+def _probe_panel_connection(sync_url: str, token: str, *, timeout: float = 2.5) -> tuple[bool, bool, str]:
+    """Verifica rapidamente se o Painel VSPhone responde: (alcançável, autenticado, detalhe)."""
+    base_url = panel_sync.derive_mac_base_url(sync_url)
+    if not base_url:
+        return False, False, 'URL vazia'
+    headers = {'Accept': 'application/json'}
+    if token:
+        headers['X-Sync-Token'] = token
+    req = urllib.request.Request(f'{base_url}/api/telemetry/ping', headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return True, resp.status == 200, f'HTTP {resp.status}'
+    except urllib.error.HTTPError as err:
+        if err.code in (401, 403):
+            return True, False, f'HTTP {err.code}'
+        return False, False, f'HTTP {err.code}'
+    except Exception as err:
+        return False, False, str(err)
+
+
+def detect_local_vm_label(shell_fn=None) -> str:
+    """Gera rótulo local estável para a VM quando o painel está desativado ou sem estoque."""
+    runner = shell_fn or (lambda cmd, **kw: android_local.run_shell(cmd, as_root=True, timeout=kw.get('timeout', 6.0)))
+    try:
+        raw = runner(
+            'settings get secure android_id 2>/dev/null || getprop ro.serialno 2>/dev/null || hostname 2>/dev/null || true',
+            timeout=6.0,
+        ).decode('utf-8', errors='replace').strip()
+    except Exception:
+        raw = ''
+    token = ''.join(ch for ch in raw if ch.isalnum()).upper()
+    if token and token not in ('NULL', 'UNKNOWN', 'LOCALHOST'):
+        return f'VSPHONE_{token[-6:]}'
+    return f'VSPHONE_{os.urandom(3).hex().upper()}'
+
+
 def _find_watchdog_pids() -> List[int]:
     """Lista PIDs do watchdog_termux.py usando `ps -A -o PID,ARGS` (evita loop de CPU em /proc/*/cmdline)."""
     try:
@@ -102,84 +145,170 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
     cfg_path: Path = args.config
     cfg = ensure_config_exists(cfg_path)
-    (ROOT / 'data').mkdir(parents=True, exist_ok=True)
+    (cfg_path.resolve().parent / 'data').mkdir(parents=True, exist_ok=True)
 
-    print('\n=== Setup completo da VM VSPhone (Termux) ===')
+    advanced = bool(getattr(args, 'advanced', False))
+    print('\n=== Setup rápido da VM VSPhone (Termux) ===')
 
-    # 1. Identidade da VM, painel VSPhone no Mac (porta 8788) e Discord Webhook
+    # 1. Identidade da VM (automática por padrão), Painel VSPhone e Webhook (opcional)
     ps = cfg.setdefault('panel_sync', {})
-    cur_vm = str(ps.get('vm_label') or 'VSPHONE_01')
+    cur_vm = str(ps.get('vm_label') or '').strip()
     cur_url = str(ps.get('url') or 'http://100.124.105.40:8788/api/telemetry/sync')
 
-    vm_label = input(f'Label desta VM no painel [{cur_vm}]: ').strip() or cur_vm
-    ps['vm_label'] = vm_label
+    flag_vm = str(getattr(args, 'vm_label', '') or '').strip()
+    if flag_vm:
+        ps['vm_label'] = '' if flag_vm.lower() == 'auto' else flag_vm
+    elif advanced:
+        shown_vm = cur_vm or 'AUTO'
+        entered_vm = input(f'Label desta VM no painel [{shown_vm}]: ').strip()
+        if entered_vm.lower() == 'auto':
+            ps['vm_label'] = ''
+        elif entered_vm:
+            ps['vm_label'] = entered_vm
 
-    panel_url = input(
-        f'URL do Painel VSPhone (túnel https://*.trycloudflare.com ou Tailscale) [{cur_url}] (ou "off"): '
-    ).strip()
-    if panel_url.lower() == 'off':
+    tok_path = _resolve_cfg_rel_path(cfg_path, str(ps.get('token_file') or 'data/sync_token.txt'))
+    saved_token = tok_path.read_text(encoding='utf-8', errors='replace').strip() if tok_path.is_file() else ''
+    flag_token = str(getattr(args, 'token', '') or os.environ.get('VSPHONE_SYNC_TOKEN') or '').strip()
+    if flag_token:
+        _save_secret_file(tok_path, flag_token)
+        saved_token = flag_token
+        print(f'[setup] Token do painel salvo em {tok_path} (chmod 600).')
+
+    flag_url = str(getattr(args, 'panel_url', '') or os.environ.get('VSPHONE_PANEL_URL') or '').strip()
+    if flag_url.lower() == 'off':
         ps['enabled'] = False
         cfg.setdefault('challenge', {})['use_mac'] = False
-    else:
-        if panel_url:
-            ps['url'] = normalize_panel_sync_url(panel_url)
+        print('[setup] Sincronização com o painel desativada.')
+    elif flag_url:
+        ps['url'] = normalize_panel_sync_url(flag_url)
         ps['enabled'] = True
         cfg.setdefault('challenge', {})['use_mac'] = True
-        tok_path = ROOT / str(ps.get('token_file') or 'data/sync_token.txt')
-        tok_hint = 'já configurado; Enter para manter' if tok_path.is_file() and tok_path.read_text().strip() else 'opcional'
-        tok = getpass.getpass(f'Token X-Sync-Token do painel ({tok_hint}): ').strip()
-        if tok:
-            _save_secret_file(tok_path, tok)
-            print(f'[setup] Token salvo em {tok_path} (chmod 600).')
+        print(f'[setup] Painel configurado: {panel_sync.derive_mac_base_url(ps["url"])}')
+        if not saved_token:
+            tok = getpass.getpass('Token X-Sync-Token do painel (não aparece ao colar; Enter para pular): ').strip()
+            if tok:
+                _save_secret_file(tok_path, tok)
+                saved_token = tok
+                print(f'[setup] Token salvo em {tok_path} (chmod 600).')
+    elif not ps.get('enabled', True) and not advanced:
+        print('[setup] Painel mantido desativado (use "vsphone set-panel-url <URL>" para ativar).')
+    else:
+        reachable, auth_ok, _detail = (False, False, '') if advanced else _probe_panel_connection(cur_url, saved_token)
+        if reachable and auth_ok and not advanced:
+            ps['enabled'] = True
+            cfg.setdefault('challenge', {})['use_mac'] = True
+            print(f'[setup] Painel conectado automaticamente: {panel_sync.derive_mac_base_url(cur_url)}')
+        elif reachable and not auth_ok and not advanced:
+            ps['enabled'] = True
+            cfg.setdefault('challenge', {})['use_mac'] = True
+            print(f'[setup] Painel acessível em {panel_sync.derive_mac_base_url(cur_url)}, mas precisa do token.')
+            tok = getpass.getpass('Token X-Sync-Token do painel (não aparece ao colar; Enter para pular): ').strip()
+            if tok:
+                _save_secret_file(tok_path, tok)
+                saved_token = tok
+                print(f'[setup] Token salvo em {tok_path} (chmod 600).')
+        else:
+            panel_url = input(
+                f'URL do Painel VSPhone (túnel https://*.trycloudflare.com ou Tailscale) [{cur_url}] (ou "off"): '
+            ).strip()
+            if panel_url.lower() == 'off':
+                ps['enabled'] = False
+                cfg.setdefault('challenge', {})['use_mac'] = False
+            else:
+                if panel_url:
+                    ps['url'] = normalize_panel_sync_url(panel_url)
+                ps['enabled'] = True
+                cfg.setdefault('challenge', {})['use_mac'] = True
+                if not saved_token or advanced:
+                    tok_hint = 'já configurado; Enter para manter' if saved_token else 'não aparece ao colar; Enter para pular'
+                    tok = getpass.getpass(f'Token X-Sync-Token do painel ({tok_hint}): ').strip()
+                    if tok:
+                        _save_secret_file(tok_path, tok)
+                        saved_token = tok
+                        print(f'[setup] Token salvo em {tok_path} (chmod 600).')
 
     wh_cfg = cfg.setdefault('webhook', {})
-    wh_path = ROOT / str(wh_cfg.get('url_file') or 'data/webhook_url.txt')
-    wh_hint = 'já configurado; Enter para manter' if wh_path.is_file() and wh_path.read_text().strip() else 'Enter para pular'
-    wh = input(f'Webhook Discord ({wh_hint}): ').strip()
-    if wh:
-        _save_secret_file(wh_path, wh)
+    wh_path = _resolve_cfg_rel_path(cfg_path, str(wh_cfg.get('url_file') or 'data/webhook_url.txt'))
+    flag_wh = str(getattr(args, 'webhook', '') or os.environ.get('VSPHONE_WEBHOOK_URL') or '').strip()
+    if flag_wh.lower() == 'off':
+        wh_cfg['enabled'] = False
+    elif flag_wh:
+        _save_secret_file(wh_path, flag_wh)
         wh_cfg['enabled'] = True
-        print(f'[setup] Webhook salvo em {wh_path} (chmod 600).')
+        print(f'[setup] Webhook Discord salvo em {wh_path} (chmod 600).')
+    elif advanced:
+        wh_hint = 'já configurado; Enter para manter' if wh_path.is_file() and wh_path.read_text().strip() else 'Enter para pular'
+        wh = input(f'Webhook Discord ({wh_hint}): ').strip()
+        if wh:
+            _save_secret_file(wh_path, wh)
+            wh_cfg['enabled'] = True
+            print(f'[setup] Webhook salvo em {wh_path} (chmod 600).')
+        elif wh_path.is_file() and wh_path.read_text().strip():
+            wh_cfg['enabled'] = True
     elif wh_path.is_file() and wh_path.read_text().strip():
         wh_cfg['enabled'] = True
 
     save_config_atomic(cfg_path, cfg)
 
-    # 2. Download / Instalação do Arceus X
+    # 2. Instalação automática do Arceus X (usa pacote já instalado ou APK em /sdcard/Download/)
     installed = android_local.detect_installed_roblox_packages()
     local_apk = install_arceus.find_local_download_apk()
-    if installed:
-        print(f'\n[setup] Pacote Arceus X / Roblox já instalado: {", ".join(installed)}')
-        want_install = _ask_yes_no('Deseja baixar/reinstalar o Arceus X agora?', default=False)
-    else:
-        print('\n[setup] Nenhum pacote Arceus X / Roblox detectado nesta VM.')
-        want_install = _ask_yes_no('Deseja instalar o Arceus X agora?', default=True)
+    flag_apk = str(getattr(args, 'apk', '') or '').strip()
+    flag_arceus_url = str(getattr(args, 'arceus_url', '') or '').strip()
+    reinstall_arceus = bool(getattr(args, 'reinstall_arceus', False))
 
-    if want_install:
-        local_hint = f'encontrado: {local_apk}' if local_apk is not None else 'informar caminho /sdcard/Download/...'
-        print(f'  [1] Instalar APK local ({local_hint})')
-        print('  [2] Baixar de uma URL direta (.apk)')
-        print('  [3] Pular por enquanto')
-        inst_opt = input('Escolha [1/2/3] (padrão 1): ').strip() or '1'
-        try:
-            if inst_opt == '1':
-                default_path = str(local_apk) if local_apk is not None else '/sdcard/Download/ArceusX.apk'
-                chosen = input(f'Caminho do .apk [{default_path}]: ').strip() or default_path
-                res = install_arceus.install_arceus(apk_path=Path(chosen), cfg_path=cfg_path)
+    try:
+        if flag_apk:
+            print(f'\n[setup] Instalando APK informado: {flag_apk}')
+            res = install_arceus.install_arceus(apk_path=Path(flag_apk), cfg_path=cfg_path)
+            installed = [res['package']]
+        elif flag_arceus_url:
+            print(f'\n[setup] Baixando e instalando Arceus X de {flag_arceus_url}...')
+            res = install_arceus.install_arceus(url=flag_arceus_url, cfg_path=cfg_path)
+            installed = [res['package']]
+        elif installed and not reinstall_arceus and not advanced:
+            print(f'\n[setup] Arceus X / Roblox já instalado: {", ".join(installed)}')
+        elif (not installed or reinstall_arceus) and local_apk is not None and not advanced:
+            print(f'\n[setup] APK encontrado automaticamente: {local_apk}. Instalando...')
+            res = install_arceus.install_arceus(apk_path=local_apk, cfg_path=cfg_path)
+            installed = [res['package']]
+        elif not advanced:
+            print('\n[setup] Nenhum Arceus X instalado nem .apk encontrado em /sdcard/Download/.')
+            apk_input = input('Caminho de um .apk ou URL direta (Enter para pular): ').strip()
+            if apk_input.startswith(('http://', 'https://')):
+                res = install_arceus.install_arceus(url=apk_input, cfg_path=cfg_path)
                 installed = [res['package']]
-            elif inst_opt == '2':
-                src_url = input('URL direta do arquivo .apk: ').strip()
-                if src_url:
-                    res = install_arceus.install_arceus(url=src_url, cfg_path=cfg_path)
-                    installed = [res['package']]
-        except Exception as err:
-            print(f'[setup] Aviso ao instalar Arceus X: {err}', file=sys.stderr)
-            fallback_apk = install_arceus.find_local_download_apk()
-            if fallback_apk is not None and _ask_yes_no(f'Encontrei {fallback_apk}. Instalar esse APK local?', default=True):
-                res = install_arceus.install_arceus(apk_path=fallback_apk, cfg_path=cfg_path)
+            elif apk_input:
+                res = install_arceus.install_arceus(apk_path=Path(apk_input), cfg_path=cfg_path)
                 installed = [res['package']]
             else:
-                print('[setup] Você pode instalar depois com: vsphone install-arceus --scan-downloads')
+                print('[setup] Pulando Arceus X por enquanto (depois rode: vsphone install-arceus --scan-downloads).')
+        else:
+            if installed:
+                print(f'\n[setup] Pacote Arceus X / Roblox já instalado: {", ".join(installed)}')
+                want_install = _ask_yes_no('Deseja baixar/reinstalar o Arceus X agora?', default=False)
+            else:
+                print('\n[setup] Nenhum pacote Arceus X / Roblox detectado nesta VM.')
+                want_install = _ask_yes_no('Deseja instalar o Arceus X agora?', default=True)
+            if want_install:
+                local_hint = f'encontrado: {local_apk}' if local_apk is not None else 'informar caminho /sdcard/Download/...'
+                print(f'  [1] Instalar APK local ({local_hint})')
+                print('  [2] Baixar de uma URL direta (.apk)')
+                print('  [3] Pular por enquanto')
+                inst_opt = input('Escolha [1/2/3] (padrão 1): ').strip() or '1'
+                if inst_opt == '1':
+                    default_path = str(local_apk) if local_apk is not None else '/sdcard/Download/ArceusX.apk'
+                    chosen = input(f'Caminho do .apk [{default_path}]: ').strip() or default_path
+                    res = install_arceus.install_arceus(apk_path=Path(chosen), cfg_path=cfg_path)
+                    installed = [res['package']]
+                elif inst_opt == '2':
+                    src_url = input('URL direta do arquivo .apk: ').strip()
+                    if src_url:
+                        res = install_arceus.install_arceus(url=src_url, cfg_path=cfg_path)
+                        installed = [res['package']]
+    except Exception as err:
+        print(f'[setup] Aviso ao instalar Arceus X: {err}', file=sys.stderr)
+        print('[setup] Você pode tentar depois com: vsphone install-arceus --scan-downloads')
 
     cfg = ensure_config_exists(cfg_path)
     default_alias = cfg.get('default_account') or next(iter(cfg.get('accounts') or {'main': {}}))
@@ -190,55 +319,114 @@ def cmd_setup(args: argparse.Namespace) -> int:
     pkg = str(acc.get('roblox_package') or android_local.DEFAULT_ROBLOX_PACKAGE)
     print(f'[setup] Pacote configurado para esta VM: {pkg}')
 
-    # 3. Login com cookie .ROBLOSECURITY (puxando do Painel VSPhone ou colando manualmente)
-    print(f'\n[setup] Login da conta no pacote {pkg}:')
-    print('  [1] Puxar próximo clone livre do Painel VSPhone (via Tailscale)')
-    print('  [2] Puxar um username específico do Painel VSPhone')
-    print('  [3] Colar cookie .ROBLOSECURITY manualmente')
-    print('  [4] Pular por enquanto')
-    login_opt = input('Escolha [1/2/3/4] (padrão 1): ').strip() or '1'
-    try:
-        if login_opt == '1':
-            pulled = login_cookie.pull_cookie_using_config(cfg_path)
-            print(f'[setup] Conta alocada do painel: {pulled["username"]}')
-            login_cookie.inject_cookie_into_package(pkg, str(pulled['cookies']), cfg_path=cfg_path)
-        elif login_opt == '2':
-            wanted = input('Username exato cadastrado no painel: ').strip()
-            if wanted:
-                pulled = login_cookie.pull_cookie_using_config(cfg_path, username=wanted)
-                login_cookie.inject_cookie_into_package(pkg, str(pulled['cookies']), cfg_path=cfg_path)
-        elif login_opt == '3':
-            raw_cookie = getpass.getpass('Cole o cookie .ROBLOSECURITY (entrada oculta) e aperte Enter: ').strip()
-            if raw_cookie:
-                login_cookie.inject_cookie_into_package(pkg, raw_cookie, cfg_path=cfg_path)
-            else:
-                print('[setup] Cookie vazio; pulando login.')
-    except Exception as err:
-        print(f'[setup] Falha no login por cookie: {err}', file=sys.stderr)
-        print('[setup] Você pode tentar novamente com: vsphone login --from-panel  ou  vsphone login')
+    # 3. Login automático pelo Painel VSPhone (ou cookie informado)
+    flag_user = str(getattr(args, 'username', '') or '').strip()
+    flag_cookie = str(getattr(args, 'cookie', '') or '').strip()
+    relogin = bool(getattr(args, 'relogin', False))
+    existing_user = str(acc.get('username') or '').strip()
+    ps = cfg.setdefault('panel_sync', {})
 
-    # 4. Key do Banana Hub + script padrão
-    existing_key = banana_config.read_installed_key()
-    key_hint = f'atual={banana_config.mask_key(existing_key)}; Enter para manter' if existing_key else 'não aparece ao colar; cole e aperte Enter'
-    print(f'\n[setup] Script padrão Banana Hub -> {banana_config.DEFAULT_SCRIPT_PATH}')
-    new_key = getpass.getpass(f'Key do Banana Hub para esta VM ({key_hint}): ').strip()
-    if new_key:
+    if not installed:
+        print('\n[setup] Pulando login porque o Arceus X ainda não está instalado.')
+    else:
         try:
-            dst = banana_config.install_banana_script(new_key)
-            print(f'[setup] Script Banana Hub salvo em {dst} (key={banana_config.mask_key(new_key)}).')
+            if flag_cookie:
+                login_cookie.inject_cookie_into_package(pkg, flag_cookie, cfg_path=cfg_path)
+            elif flag_user:
+                pulled = login_cookie.pull_cookie_using_config(cfg_path, username=flag_user)
+                print(f'[setup] Conta alocada do painel: {pulled["username"]} (VM={pulled.get("vm_label")})')
+                login_cookie.inject_cookie_into_package(pkg, str(pulled['cookies']), cfg_path=cfg_path)
+            elif existing_user and not relogin and not advanced:
+                print(f'\n[setup] Conta já configurada nesta VM: {existing_user} (use --relogin ou "vsphone login --from-panel" para trocar).')
+            elif ps.get('enabled') and not advanced:
+                print(f'\n[setup] Puxando próximo clone livre do Painel VSPhone para {pkg}...')
+                pulled = login_cookie.pull_cookie_using_config(cfg_path)
+                print(f'[setup] Conta alocada do painel: {pulled["username"]} (VM={pulled.get("vm_label")})')
+                login_cookie.inject_cookie_into_package(pkg, str(pulled['cookies']), cfg_path=cfg_path)
+            elif not advanced:
+                raw_cookie = getpass.getpass('\nCole o cookie .ROBLOSECURITY (entrada oculta; Enter para pular): ').strip()
+                if raw_cookie:
+                    login_cookie.inject_cookie_into_package(pkg, raw_cookie, cfg_path=cfg_path)
+                else:
+                    print('[setup] Cookie vazio; pulando login.')
+            else:
+                print(f'\n[setup] Login da conta no pacote {pkg}:')
+                print('  [1] Puxar próximo clone livre do Painel VSPhone')
+                print('  [2] Puxar um username específico do Painel VSPhone')
+                print('  [3] Colar cookie .ROBLOSECURITY manualmente')
+                print('  [4] Pular por enquanto')
+                login_opt = input('Escolha [1/2/3/4] (padrão 1): ').strip() or '1'
+                if login_opt == '1':
+                    pulled = login_cookie.pull_cookie_using_config(cfg_path)
+                    print(f'[setup] Conta alocada do painel: {pulled["username"]} (VM={pulled.get("vm_label")})')
+                    login_cookie.inject_cookie_into_package(pkg, str(pulled['cookies']), cfg_path=cfg_path)
+                elif login_opt == '2':
+                    wanted = input('Username exato cadastrado no painel: ').strip()
+                    if wanted:
+                        pulled = login_cookie.pull_cookie_using_config(cfg_path, username=wanted)
+                        login_cookie.inject_cookie_into_package(pkg, str(pulled['cookies']), cfg_path=cfg_path)
+                elif login_opt == '3':
+                    raw_cookie = getpass.getpass('Cole o cookie .ROBLOSECURITY (entrada oculta) e aperte Enter: ').strip()
+                    if raw_cookie:
+                        login_cookie.inject_cookie_into_package(pkg, raw_cookie, cfg_path=cfg_path)
+                    else:
+                        print('[setup] Cookie vazio; pulando login.')
+        except Exception as err:
+            print(f'[setup] Falha no login por cookie: {err}', file=sys.stderr)
+            print('[setup] Você pode tentar novamente com: vsphone login --from-panel  ou  vsphone login')
+
+    # Garante que vm_label nunca fique vazio caso o painel esteja desligado ou sem estoque
+    cfg = ensure_config_exists(cfg_path)
+    ps = cfg.setdefault('panel_sync', {})
+    final_vm = str(ps.get('vm_label') or '').strip()
+    if not final_vm or final_vm.upper() == 'AUTO':
+        final_vm = detect_local_vm_label()
+        ps['vm_label'] = final_vm
+        save_config_atomic(cfg_path, cfg)
+    print(f'[setup] VM Label: {final_vm}')
+
+    # 4. Key do Banana Hub + script padrão (só pergunta se ainda não tiver key instalada nem --key)
+    existing_key = banana_config.read_installed_key()
+    flag_key = str(getattr(args, 'key', '') or os.environ.get('BANANA_KEY') or '').strip()
+    if flag_key:
+        try:
+            dst = banana_config.install_banana_script(flag_key)
+            print(f'\n[setup] Script Banana Hub salvo em {dst} (key={banana_config.mask_key(flag_key)}).')
         except Exception as err:
             print(f'[setup] Falha ao gravar script Banana Hub: {err}', file=sys.stderr)
             print('[setup] Você pode tentar novamente com: vsphone set-key')
-    elif existing_key:
-        print(f'[setup] Mantendo key atual ({banana_config.mask_key(existing_key)}).')
+    elif existing_key and not advanced:
+        print(f'\n[setup] Key do Banana Hub já instalada ({banana_config.mask_key(existing_key)}). Para trocar: vsphone set-key')
     else:
-        print('[setup] Key não informada agora. Configure depois com: vsphone set-key')
+        key_hint = f'atual={banana_config.mask_key(existing_key)}; Enter para manter' if existing_key else 'não aparece ao colar; Enter para pular'
+        print(f'\n[setup] Script padrão Banana Hub -> {banana_config.DEFAULT_SCRIPT_PATH}')
+        new_key = getpass.getpass(f'Key do Banana Hub para esta VM ({key_hint}): ').strip()
+        if new_key:
+            try:
+                dst = banana_config.install_banana_script(new_key)
+                print(f'[setup] Script Banana Hub salvo em {dst} (key={banana_config.mask_key(new_key)}).')
+            except Exception as err:
+                print(f'[setup] Falha ao gravar script Banana Hub: {err}', file=sys.stderr)
+                print('[setup] Você pode tentar novamente com: vsphone set-key')
+        elif existing_key:
+            print(f'[setup] Mantendo key atual ({banana_config.mask_key(existing_key)}).')
+        else:
+            print('[setup] Key não informada agora. Configure depois com: vsphone set-key')
 
-    # 5. Pacote completo de otimização de RAM (ClientAppSettings + 00_lite_optimizer + debloat + isolate)
-    if _ask_yes_no('\nAplicar pacote completo de otimização de RAM (FFlags + 00_lite_optimizer 3D OFF + debloat)?', default=True):
+    # 5. Pacote completo de otimização de RAM (aplicado automaticamente, sem pergunta)
+    no_optimize = bool(getattr(args, 'no_optimize', False))
+    should_optimize = False
+    if no_optimize:
+        print('\n[setup] Otimização de RAM pulada (--no-optimize).')
+    elif advanced:
+        should_optimize = _ask_yes_no('\nAplicar pacote completo de otimização de RAM (FFlags + 00_lite_optimizer 3D OFF + debloat)?', default=True)
+    else:
+        should_optimize = True
+
+    if should_optimize:
         opt = optimize_local.apply_optimizations(roblox_package=pkg, lua_dir=ROOT / 'lua')
         print(
-            f'[setup] Otimização aplicada: deployed={len(opt["deployed"])}, '
+            f'\n[setup] Otimização de RAM aplicada: deployed={len(opt["deployed"])}, '
             f'isolate_desativados={len(opt["disabled_components"])}, '
             f'debloat={opt["debloated_packages"]} pacotes | {opt["memcg"]}'
         )
@@ -246,15 +434,28 @@ def cmd_setup(args: argparse.Namespace) -> int:
     print('\n=== Setup finalizado! ===')
     print('Comandos úteis:')
     print('  vsphone doctor                 # checa root, Arceus, Autoexec, RAM e conexão com o Mac')
-    print('  vsphone start                  # inicia o watchdog em background')
+    print('  vsphone start / stop / status  # gerencia o watchdog em background')
     print('  vsphone logs -f                # acompanha o log ao vivo')
     print('  vsphone login --from-panel     # puxar próximo clone livre do painel do Mac')
-    print('  vsphone login                  # colar cookie manualmente')
     print('  vsphone set-key                # trocar key do Banana Hub')
     print('  vsphone set-panel-url <URL>    # atualizar URL do túnel HTTPS do painel')
+    print('  vsphone set-webhook <URL>      # configurar ou desativar webhook do Discord')
 
-    if _ask_yes_no('\nDeseja iniciar o watchdog em background agora?', default=True):
+    cfg = ensure_config_exists(cfg_path)
+    default_alias = cfg.get('default_account') or next(iter(cfg.get('accounts') or {'main': {}}))
+    acc = (cfg.get('accounts') or {}).get(default_alias) or {}
+    ready_to_start = bool(installed) and bool(str(acc.get('username') or '').strip())
+
+    if bool(getattr(args, 'no_start', False)):
+        print('[setup] Watchdog não iniciado (--no-start). Rode: vsphone start')
+        return 0
+    if advanced:
+        if _ask_yes_no('\nDeseja iniciar o watchdog em background agora?', default=True):
+            return cmd_start(argparse.Namespace(config=cfg_path, foreground=False, verbose=True))
+        return 0
+    if ready_to_start:
         return cmd_start(argparse.Namespace(config=cfg_path, foreground=False, verbose=True))
+    print('[setup] Watchdog não iniciado automaticamente (falta Arceus X instalado ou conta logada). Depois rode: vsphone start')
     return 0
 
 
@@ -388,7 +589,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     ps = cfg.get('panel_sync') or {}
     if ps.get('enabled') and ps.get('url'):
         base_url = panel_sync.derive_mac_base_url(str(ps.get('url') or ''))
-        tok_file = ROOT / str(ps.get('token_file') or 'data/sync_token.txt')
+        tok_file = _resolve_cfg_rel_path(cfg_path, str(ps.get('token_file') or 'data/sync_token.txt'))
         token = tok_file.read_text(encoding='utf-8', errors='replace').strip() if tok_file.is_file() else ''
         if base_url and token:
             try:
@@ -431,6 +632,29 @@ def cmd_set_panel_url(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_set_webhook(args: argparse.Namespace) -> int:
+    cfg_path: Path = args.config
+    cfg = ensure_config_exists(cfg_path)
+    wh_cfg = cfg.setdefault('webhook', {})
+    wh_path = _resolve_cfg_rel_path(cfg_path, str(wh_cfg.get('url_file') or 'data/webhook_url.txt'))
+    raw_url = (args.url or '').strip()
+    if not raw_url:
+        raw_url = input('URL do Webhook Discord (ou "off" para desativar): ').strip()
+    if not raw_url:
+        print('ERRO: URL vazia.', file=sys.stderr)
+        return 1
+    if raw_url.lower() == 'off':
+        wh_cfg['enabled'] = False
+        save_config_atomic(cfg_path, cfg)
+        print('[vsphone] Webhook Discord desativado.')
+        return 0
+    _save_secret_file(wh_path, raw_url)
+    wh_cfg['enabled'] = True
+    save_config_atomic(cfg_path, cfg)
+    print(f'[vsphone] Webhook Discord salvo em {wh_path} (chmod 600).')
+    return 0
+
+
 def cmd_update(args: argparse.Namespace) -> int:
     was_running = bool(_find_watchdog_pids())
     print('[update] Atualizando repositório via git pull --ff-only...')
@@ -458,7 +682,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--config', type=Path, default=DEFAULT_CONFIG_PATH, help='Caminho para monitor_termux.json')
     sub = p.add_subparsers(dest='command', required=True)
 
-    sub.add_parser('setup', help='Wizard completo para configurar uma VM nova do zero')
+    p_setup = sub.add_parser('setup', help='Setup rápido com mínimo de perguntas (automático por padrão)')
+    p_setup.add_argument('--panel-url', default='', help='URL do painel (túnel https://*.trycloudflare.com, Tailscale ou "off")')
+    p_setup.add_argument('--token', default='', help='Token X-Sync-Token do painel')
+    p_setup.add_argument('--vm-label', default='', help='Override opcional do rótulo da VM (padrão: automático no painel)')
+    p_setup.add_argument('--key', default='', help='Key do Banana Hub desta VM')
+    p_setup.add_argument('--apk', default='', help='Caminho de um .apk local do Arceus X')
+    p_setup.add_argument('--arceus-url', default='', help='URL direta de um .apk do Arceus X')
+    p_setup.add_argument('--reinstall-arceus', action='store_true', help='Força reinstalar o Arceus X mesmo já instalado')
+    p_setup.add_argument('--username', default='', help='Puxa um username específico do painel')
+    p_setup.add_argument('--cookie', default='', help='Injeta um cookie .ROBLOSECURITY diretamente')
+    p_setup.add_argument('--relogin', action='store_true', help='Força puxar nova conta mesmo já existindo uma configurada')
+    p_setup.add_argument('--webhook', default='', help='URL do Webhook Discord (ou "off")')
+    p_setup.add_argument('--no-optimize', action='store_true', help='Não aplica otimização de RAM no setup')
+    p_setup.add_argument('--no-start', action='store_true', help='Não inicia o watchdog automaticamente ao concluir')
+    p_setup.add_argument('--advanced', action='store_true', help='Ativa o modo interativo completo perguntando todas as etapas')
 
     sub.add_parser('install-arceus', help='Baixa e instala o Arceus X (Gofile / URL / APK local)', add_help=False)
     sub.add_parser('login', help='Injeta cookie .ROBLOSECURITY no Arceus X', add_help=False)
@@ -466,6 +704,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_purl = sub.add_parser('set-panel-url', help='Atualiza a URL do Painel VSPhone (túnel trycloudflare ou Tailscale)')
     p_purl.add_argument('url', nargs='?', default='', help='URL do túnel (ex: https://xxx.trycloudflare.com) ou "off"')
+
+    p_wh = sub.add_parser('set-webhook', help='Configura ou desativa o Webhook do Discord')
+    p_wh.add_argument('url', nargs='?', default='', help='URL do Webhook Discord ou "off"')
 
     sub.add_parser('optimize', help='Aplica (ou restaura) o pacote completo de otimização de RAM', add_help=False)
 
@@ -502,6 +743,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return cmd_setup(args)
     if args.command == 'set-panel-url':
         return cmd_set_panel_url(args)
+    if args.command == 'set-webhook':
+        return cmd_set_webhook(args)
     if args.command == 'start':
         return cmd_start(argparse.Namespace(config=args.config, foreground=args.foreground, verbose=not args.quiet))
     if args.command == 'stop':

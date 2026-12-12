@@ -325,14 +325,23 @@ def pull_cookie_using_config(
     if not cfg_path.is_file():
         raise ValueError(f'Configuração ausente: {cfg_path}. Rode "vsphone setup" primeiro.')
     cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
-    ps = cfg.get('panel_sync') or {}
+    ps = cfg.setdefault('panel_sync', {})
     base_url = panel_sync.derive_mac_base_url(str(ps.get('url') or ''))
     token_file = Path(str(ps.get('token_file') or 'data/sync_token.txt'))
     if not token_file.is_absolute():
         token_file = cfg_path.resolve().parent / token_file
     token = token_file.read_text(encoding='utf-8', errors='replace').strip() if token_file.is_file() else ''
-    vm_label = str(ps.get('vm_label') or 'VSPHONE').strip()
-    return panel_sync.pull_cookie_from_panel(base_url, token, vm_label=vm_label, username=username)
+    vm_label = str(ps.get('vm_label') or '').strip()
+    if vm_label.upper() == 'AUTO':
+        vm_label = ''
+    pulled = panel_sync.pull_cookie_from_panel(base_url, token, vm_label=vm_label, username=username)
+    assigned_vm = str(pulled.get('vm_label') or '').strip()
+    if assigned_vm and assigned_vm != str(ps.get('vm_label') or '').strip():
+        ps['vm_label'] = assigned_vm
+        tmp = cfg_path.with_suffix('.json.tmp')
+        tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+        os.replace(tmp, cfg_path)
+    return pulled
 
 
 def build_parser() -> argparse.ArgumentParser:

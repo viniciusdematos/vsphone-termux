@@ -330,7 +330,7 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
             if err or body is None:
                 self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
                 return
-            vm_label = str(body.get('vm_label') or 'VSPHONE').strip()
+            vm_label = str(body.get('vm_label') or '').strip()
             username = str(body.get('username') or '').strip() or None
             acc = self.server.store.pull_account_for_vm(vm_label=vm_label, username=username)
             if acc is None:

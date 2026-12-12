@@ -336,6 +336,47 @@ class VSPhonePanelHttpIntegrationTests(unittest.TestCase):
             urllib.request.urlopen(req_no_tok, timeout=5)
         self.assertEqual(ctx_401.exception.code, 401)
 
+    def test_pull_cookie_auto_assigns_sequential_vm_labels_and_persists_in_config(self) -> None:
+        import login_cookie
+
+        for idx in range(1, 5):
+            self.store.create_account({
+                'username': f'AutoClone{idx}',
+                'password': f'Pass{idx}',
+                'cookies': FAKE_COOKIE_1,
+                'status': 'estoque',
+            })
+
+        # VM 1 sem vm_label recebe VSPHONE_01 e salva no monitor_termux.json
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            tok_file = base / 'data/sync_token.txt'
+            tok_file.parent.mkdir(parents=True, exist_ok=True)
+            tok_file.write_text(self.token + '\n', encoding='utf-8')
+            cfg_path = base / 'monitor_termux.json'
+            cfg = json.loads((ROOT / 'monitor_termux.example.json').read_text(encoding='utf-8'))
+            cfg['panel_sync']['url'] = f'{self.base_url}/api/telemetry/sync'
+            cfg['panel_sync']['vm_label'] = ''
+            cfg_path.write_text(json.dumps(cfg), encoding='utf-8')
+
+            pulled1 = login_cookie.pull_cookie_using_config(cfg_path)
+            self.assertEqual(pulled1['username'], 'AutoClone1')
+            self.assertEqual(pulled1['vm_label'], 'VSPHONE_01')
+            saved_cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
+            self.assertEqual(saved_cfg['panel_sync']['vm_label'], 'VSPHONE_01')
+
+        # VM 2 com AUTO recebe VSPHONE_02
+        pulled2 = panel_sync.pull_cookie_from_panel(self.base_url, self.token, vm_label='AUTO')
+        self.assertEqual(pulled2['vm_label'], 'VSPHONE_02')
+
+        # VM com label explícito VSPHONE_10 é respeitado
+        pulled3 = panel_sync.pull_cookie_from_panel(self.base_url, self.token, vm_label='VSPHONE_10')
+        self.assertEqual(pulled3['vm_label'], 'VSPHONE_10')
+
+        # Próxima VM automática pula para VSPHONE_11 (sem colisão)
+        pulled4 = panel_sync.pull_cookie_from_panel(self.base_url, self.token, vm_label='')
+        self.assertEqual(pulled4['vm_label'], 'VSPHONE_11')
+
 
 if __name__ == '__main__':
     unittest.main()

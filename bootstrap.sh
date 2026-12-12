@@ -6,11 +6,12 @@ cd "$DIR"
 
 if ! command -v python3 >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
   echo "[bootstrap] Instalando python e git no Termux..."
+  export DEBIAN_FRONTEND=noninteractive
   if ! (pkg update -y && pkg install -y python git); then
     echo "[bootstrap] pkg falhou (provável libcurl antigo); tentando via apt-get..."
     apt-get update
     apt-get full-upgrade -y -o Dpkg::Options::="--force-confnew"
-    apt-get install -y python git
+    apt-get install -y -o Dpkg::Options::="--force-confnew" python git
   fi
 fi
 
@@ -57,4 +58,4 @@ if [ "${1:-}" = "--no-wizard" ]; then
   exit 0
 fi
 
-exec python3 "$DIR/vsphone_cli.py" --config "$DIR/monitor_termux.json" setup
+exec python3 "$DIR/vsphone_cli.py" --config "$DIR/monitor_termux.json" setup "$@"

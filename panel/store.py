@@ -674,18 +674,29 @@ class AccountStore:
                 errors.append(f'Linha {idx} ({uname}): {err}')
         return {'created': created, 'updated': updated, 'errors': errors}
 
+    def _next_auto_vm_label_locked(self, conn: sqlite3.Connection) -> str:
+        """Gera o próximo rótulo sequencial VSPHONE_01, VSPHONE_02... sem colidir com VMs existentes."""
+        rows = conn.execute("SELECT DISTINCT vm_label FROM accounts WHERE vm_label != ''").fetchall()
+        max_num = 0
+        for r in rows:
+            m = re.match(r'^VSPHONE_(\d+)$', str(r['vm_label'] or '').strip(), re.IGNORECASE)
+            if m:
+                max_num = max(max_num, int(m.group(1)))
+        return f'VSPHONE_{max_num + 1:02d}'
+
     def pull_account_for_vm(
         self,
         *,
-        vm_label: str,
+        vm_label: str = '',
         username: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """Seleciona atomicamente uma conta com cookie para uma VM VSPhone e marca como `upando`.
 
         - Se `username` for informado: busca essa conta específica (exige cookie salvo).
         - Se `username` for omitido: pega o próximo clone livre (`status='estoque'` e `vm_label=''` com cookie).
+        - Se `vm_label` for vazio ou `AUTO`: gera automaticamente `VSPHONE_01`, `VSPHONE_02`, ...
         """
-        clean_vm = _clean_str(vm_label, 64) or 'VSPHONE'
+        raw_vm = _clean_str(vm_label, 64)
         clean_user = _clean_str(username, 64)
         now = _now_iso()
         with self._lock:
@@ -707,6 +718,10 @@ class AccountStore:
                     ).fetchone()
                 if row is None:
                     return None
+                if not raw_vm or raw_vm.upper() == 'AUTO':
+                    clean_vm = self._next_auto_vm_label_locked(conn)
+                else:
+                    clean_vm = raw_vm
                 next_status = 'upando' if row['status'] == 'estoque' else row['status']
                 conn.execute(
                     """

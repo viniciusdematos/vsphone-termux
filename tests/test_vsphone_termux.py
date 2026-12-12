@@ -396,6 +396,133 @@ class WatchdogAndPanelSyncTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             m_key.assert_called_once_with(['--show'])
 
+    def test_setup_zero_prompts_with_flags_and_auto_apk(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / 'monitor_termux.json'
+            fake_apk = Path(td) / 'ArceusX.apk'
+            fake_apk.write_bytes(b'PK\x03\x04' + b'\x00' * 128)
+
+            def fake_pull(path: Path, username: str = ''):
+                data = json.loads(path.read_text(encoding='utf-8'))
+                data['panel_sync']['vm_label'] = 'VSPHONE_03'
+                path.write_text(json.dumps(data), encoding='utf-8')
+                return {'username': 'PirataAuto', 'cookies': '_|WARNING:abc', 'vm_label': 'VSPHONE_03'}
+
+            def fake_inject(pkg: str, cookie: str, cfg_path: Path = None):
+                data = json.loads(cfg_path.read_text(encoding='utf-8'))
+                data['accounts']['main']['username'] = 'PirataAuto'
+                data['accounts']['main']['roblox_package'] = pkg
+                cfg_path.write_text(json.dumps(data), encoding='utf-8')
+                return {'id': '123', 'name': 'PirataAuto'}
+
+            def fail_prompt(*_a, **_kw):
+                raise AssertionError('setup não deveria pedir nenhum input interativo neste cenário')
+
+            with mock.patch.object(vsphone_cli.android_local, 'check_root_access', return_value=True), \
+                 mock.patch.object(vsphone_cli.android_local, 'detect_installed_roblox_packages', return_value=[]), \
+                 mock.patch.object(vsphone_cli.install_arceus, 'find_local_download_apk', return_value=fake_apk), \
+                 mock.patch.object(vsphone_cli.install_arceus, 'install_arceus', return_value={'ok': True, 'package': 'free.noka9'}) as m_inst, \
+                 mock.patch.object(vsphone_cli.login_cookie, 'pull_cookie_using_config', side_effect=fake_pull), \
+                 mock.patch.object(vsphone_cli.login_cookie, 'inject_cookie_into_package', side_effect=fake_inject), \
+                 mock.patch.object(vsphone_cli.banana_config, 'read_installed_key', return_value=None), \
+                 mock.patch.object(vsphone_cli.banana_config, 'install_banana_script', return_value='/sdcard/Arceus X/Autoexec/text.txt') as m_bkey, \
+                 mock.patch.object(vsphone_cli.optimize_local, 'apply_optimizations', return_value={'deployed': ['a'], 'disabled_components': ['b'], 'debloated_packages': 1, 'memcg': 'ok'}) as m_opt, \
+                 mock.patch.object(vsphone_cli, 'cmd_start', return_value=0) as m_start, \
+                 mock.patch('builtins.input', side_effect=fail_prompt), \
+                 mock.patch.object(vsphone_cli.getpass, 'getpass', side_effect=fail_prompt):
+                rc = vsphone_cli.main([
+                    '--config', str(cfg_path),
+                    'setup',
+                    '--panel-url', 'https://demo-tunel.trycloudflare.com',
+                    '--token', 'tok-super-secret',
+                    '--key', 'BANANA-KEY-03',
+                ])
+
+            self.assertEqual(rc, 0)
+            m_inst.assert_called_once()
+            m_bkey.assert_called_once_with('BANANA-KEY-03')
+            m_opt.assert_called_once()
+            m_start.assert_called_once()
+            saved = json.loads(cfg_path.read_text(encoding='utf-8'))
+            self.assertEqual(saved['panel_sync']['vm_label'], 'VSPHONE_03')
+            self.assertEqual(saved['panel_sync']['url'], 'https://demo-tunel.trycloudflare.com/api/telemetry/sync')
+            self.assertEqual(saved['accounts']['main']['username'], 'PirataAuto')
+            self.assertEqual((Path(td) / 'data/sync_token.txt').read_text(encoding='utf-8').strip(), 'tok-super-secret')
+
+    def test_setup_asks_only_banana_key_when_panel_auto_detected(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / 'monitor_termux.json'
+            tok_path = Path(td) / 'data/sync_token.txt'
+            tok_path.parent.mkdir(parents=True, exist_ok=True)
+            tok_path.write_text('saved-tok\n', encoding='utf-8')
+
+            def fake_pull(path: Path, username: str = ''):
+                data = json.loads(path.read_text(encoding='utf-8'))
+                data['panel_sync']['vm_label'] = 'VSPHONE_01'
+                path.write_text(json.dumps(data), encoding='utf-8')
+                return {'username': 'PirataUm', 'cookies': '_|WARNING:xyz', 'vm_label': 'VSPHONE_01'}
+
+            def fake_inject(pkg: str, cookie: str, cfg_path: Path = None):
+                data = json.loads(cfg_path.read_text(encoding='utf-8'))
+                data['accounts']['main']['username'] = 'PirataUm'
+                cfg_path.write_text(json.dumps(data), encoding='utf-8')
+                return {'id': '1', 'name': 'PirataUm'}
+
+            with mock.patch.object(vsphone_cli.android_local, 'check_root_access', return_value=True), \
+                 mock.patch.object(vsphone_cli, '_probe_panel_connection', return_value=(True, True, 'HTTP 200')), \
+                 mock.patch.object(vsphone_cli.android_local, 'detect_installed_roblox_packages', return_value=['free.noka9']), \
+                 mock.patch.object(vsphone_cli.install_arceus, 'find_local_download_apk', return_value=None), \
+                 mock.patch.object(vsphone_cli.login_cookie, 'pull_cookie_using_config', side_effect=fake_pull), \
+                 mock.patch.object(vsphone_cli.login_cookie, 'inject_cookie_into_package', side_effect=fake_inject), \
+                 mock.patch.object(vsphone_cli.banana_config, 'read_installed_key', return_value=None), \
+                 mock.patch.object(vsphone_cli.banana_config, 'install_banana_script', return_value='/sdcard/Arceus X/Autoexec/text.txt') as m_bkey, \
+                 mock.patch.object(vsphone_cli.optimize_local, 'apply_optimizations', return_value={'deployed': [], 'disabled_components': [], 'debloated_packages': 0, 'memcg': 'ok'}), \
+                 mock.patch.object(vsphone_cli, 'cmd_start', return_value=0), \
+                 mock.patch('builtins.input', side_effect=AssertionError('input() não deveria ser chamado')), \
+                 mock.patch.object(vsphone_cli.getpass, 'getpass', return_value='ONLY-PROMPT-KEY') as m_getpass:
+                rc = vsphone_cli.main(['--config', str(cfg_path), 'setup'])
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(m_getpass.call_count, 1)
+            m_bkey.assert_called_once_with('ONLY-PROMPT-KEY')
+
+    def test_setup_local_vm_label_fallback_and_set_webhook(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / 'monitor_termux.json'
+
+            with mock.patch.object(vsphone_cli.android_local, 'check_root_access', return_value=True), \
+                 mock.patch.object(vsphone_cli.android_local, 'detect_installed_roblox_packages', return_value=['free.noka9']), \
+                 mock.patch.object(vsphone_cli.install_arceus, 'find_local_download_apk', return_value=None), \
+                 mock.patch.object(vsphone_cli.login_cookie, 'inject_cookie_into_package', return_value={'id': '2', 'name': 'OfflineAcc'}), \
+                 mock.patch.object(vsphone_cli, 'detect_local_vm_label', return_value='VSPHONE_A1B2C3'), \
+                 mock.patch.object(vsphone_cli.banana_config, 'read_installed_key', return_value='EXISTING-KEY'), \
+                 mock.patch.object(vsphone_cli.optimize_local, 'apply_optimizations', return_value={'deployed': [], 'disabled_components': [], 'debloated_packages': 0, 'memcg': 'ok'}), \
+                 mock.patch('builtins.input', side_effect=AssertionError('input() não deveria ser chamado')), \
+                 mock.patch.object(vsphone_cli.getpass, 'getpass', side_effect=AssertionError('getpass() não deveria ser chamado')):
+                rc = vsphone_cli.main([
+                    '--config', str(cfg_path),
+                    'setup',
+                    '--panel-url', 'off',
+                    '--cookie', '_|WARNING:localcookie',
+                    '--no-start',
+                ])
+            self.assertEqual(rc, 0)
+            saved = json.loads(cfg_path.read_text(encoding='utf-8'))
+            self.assertEqual(saved['panel_sync']['vm_label'], 'VSPHONE_A1B2C3')
+            self.assertFalse(saved['panel_sync']['enabled'])
+
+            # Testa vsphone set-webhook ativando e desativando
+            rc_wh = vsphone_cli.main(['--config', str(cfg_path), 'set-webhook', 'https://discord.com/api/webhooks/1/abc'])
+            self.assertEqual(rc_wh, 0)
+            saved = json.loads(cfg_path.read_text(encoding='utf-8'))
+            self.assertTrue(saved['webhook']['enabled'])
+            self.assertEqual((Path(td) / 'data/webhook_url.txt').read_text(encoding='utf-8').strip(), 'https://discord.com/api/webhooks/1/abc')
+
+            rc_off = vsphone_cli.main(['--config', str(cfg_path), 'set-webhook', 'off'])
+            self.assertEqual(rc_off, 0)
+            saved = json.loads(cfg_path.read_text(encoding='utf-8'))
+            self.assertFalse(saved['webhook']['enabled'])
+
 
 if __name__ == '__main__':
     unittest.main()
