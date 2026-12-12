@@ -132,30 +132,39 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
     # 2. Download / Instalação do Arceus X
     installed = android_local.detect_installed_roblox_packages()
-    gofile_default = str((cfg.get('arceus') or {}).get('gofile_url') or install_arceus.DEFAULT_GOFILE_URL)
+    local_apk = install_arceus.find_local_download_apk()
     if installed:
         print(f'\n[setup] Pacote Arceus X / Roblox já instalado: {", ".join(installed)}')
         want_install = _ask_yes_no('Deseja baixar/reinstalar o Arceus X agora?', default=False)
     else:
         print('\n[setup] Nenhum pacote Arceus X / Roblox detectado nesta VM.')
-        want_install = _ask_yes_no(f'Baixar e instalar Arceus X de {gofile_default}?', default=True)
+        want_install = _ask_yes_no('Deseja instalar o Arceus X agora?', default=True)
 
     if want_install:
-        src_url = input(f'Link Gofile, URL direta ou caminho .apk [{gofile_default}]: ').strip() or gofile_default
+        local_hint = f'encontrado: {local_apk}' if local_apk is not None else 'informar caminho /sdcard/Download/...'
+        print(f'  [1] Instalar APK local ({local_hint})')
+        print('  [2] Baixar de uma URL direta (.apk)')
+        print('  [3] Pular por enquanto')
+        inst_opt = input('Escolha [1/2/3] (padrão 1): ').strip() or '1'
         try:
-            if Path(src_url).is_file():
-                res = install_arceus.install_arceus(apk_path=Path(src_url), cfg_path=cfg_path)
-            else:
-                res = install_arceus.install_arceus(url=src_url, cfg_path=cfg_path)
-            installed = [res['package']]
+            if inst_opt == '1':
+                default_path = str(local_apk) if local_apk is not None else '/sdcard/Download/ArceusX.apk'
+                chosen = input(f'Caminho do .apk [{default_path}]: ').strip() or default_path
+                res = install_arceus.install_arceus(apk_path=Path(chosen), cfg_path=cfg_path)
+                installed = [res['package']]
+            elif inst_opt == '2':
+                src_url = input('URL direta do arquivo .apk: ').strip()
+                if src_url:
+                    res = install_arceus.install_arceus(url=src_url, cfg_path=cfg_path)
+                    installed = [res['package']]
         except Exception as err:
-            print(f'[setup] Aviso ao baixar/instalar Arceus X: {err}', file=sys.stderr)
-            local_apk = install_arceus.find_local_download_apk()
-            if local_apk is not None and _ask_yes_no(f'Encontrei {local_apk}. Instalar esse APK local?', default=True):
-                res = install_arceus.install_arceus(apk_path=local_apk, cfg_path=cfg_path)
+            print(f'[setup] Aviso ao instalar Arceus X: {err}', file=sys.stderr)
+            fallback_apk = install_arceus.find_local_download_apk()
+            if fallback_apk is not None and _ask_yes_no(f'Encontrei {fallback_apk}. Instalar esse APK local?', default=True):
+                res = install_arceus.install_arceus(apk_path=fallback_apk, cfg_path=cfg_path)
                 installed = [res['package']]
             else:
-                print('[setup] Você pode instalar depois com: vsphone install-arceus --apk /sdcard/Download/<arquivo>.apk')
+                print('[setup] Você pode instalar depois com: vsphone install-arceus --scan-downloads')
 
     cfg = ensure_config_exists(cfg_path)
     default_alias = cfg.get('default_account') or next(iter(cfg.get('accounts') or {'main': {}}))
@@ -195,7 +204,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
     # 4. Key do Banana Hub + script padrão
     existing_key = banana_config.read_installed_key()
-    key_hint = f'atual={banana_config.mask_key(existing_key)}; Enter para manter' if existing_key else 'obrigatória para farmar'
+    key_hint = f'atual={banana_config.mask_key(existing_key)}; Enter para manter' if existing_key else 'não aparece ao colar; cole e aperte Enter'
     print(f'\n[setup] Script padrão Banana Hub -> {banana_config.DEFAULT_SCRIPT_PATH}')
     new_key = getpass.getpass(f'Key do Banana Hub para esta VM ({key_hint}): ').strip()
     if new_key:

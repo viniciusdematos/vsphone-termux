@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 import panel_sync
 from panel.inbox_watcher import InboxFolderWatcher, parse_bulk_text
 from panel.mac_handoff import MacHandoffManager
+from panel.paste_clones import extract_valid_clones, read_multiline_unlimited, write_clones_txt
 from panel.server import VSPhonePanelServer
 from panel.store import AccountStore
 
@@ -86,6 +87,65 @@ class ParseBulkAndInboxTests(unittest.TestCase):
             self.assertFalse(f2.exists())
             moved_files = list((inbox_dir / 'importados').glob('lote1*.txt'))
             self.assertEqual(len(moved_files), 2)
+
+    def test_paste_clones_writes_atomic_txt_filters_noise_and_watcher_ignores_command(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            store = AccountStore(base / 'accounts.sqlite3')
+            inbox_dir = base / 'importar_clones'
+            watcher = InboxFolderWatcher(inbox_dir, store, default_status='estoque', notify_fn=lambda _m: None)
+
+            launcher = inbox_dir / 'COLAR CLONES.command'
+            launcher.write_text('#!/bin/zsh\necho ok\n', encoding='utf-8')
+
+            long_cookie = '_|WARNING:-DO-NOT-SHARE-THIS.--' + ('A' * 1500)
+            pasted = f'Cabecalho aleatorio\nCloneLong:Senha999:{long_cookie}\nCloneCurto:Pass2:{FAKE_COOKIE_2}\n'
+            entries, clean_lines, invalid = extract_valid_clones(pasted)
+            self.assertEqual(len(entries), 2)
+            self.assertEqual(len(clean_lines), 2)
+            self.assertEqual(invalid, ['Cabecalho aleatorio'])
+
+            res = write_clones_txt(inbox_dir, pasted)
+            self.assertTrue(res['ok'])
+            created_path = Path(res['path'])
+            self.assertTrue(created_path.is_file())
+            self.assertEqual(created_path.stat().st_mode & 0o777, 0o600)
+
+            scan_res = watcher.scan_once(check_stability=False)
+            self.assertEqual(len(scan_res), 1)
+            self.assertEqual(scan_res[0]['created'], 2)
+            self.assertTrue(launcher.is_file())
+            acc = store.get_by_username('CloneLong', include_secrets=True)
+            self.assertIsNotNone(acc)
+            self.assertEqual(acc['cookies'], long_cookie)
+
+    def test_paste_clones_tty_handles_cookie_longer_than_macos_max_canon(self) -> None:
+        import os
+        import pty
+
+        long_cookie = '_|WARNING:-DO-NOT-SHARE-THIS.--' + ('Z' * 1600)
+        payload = f'\x1b[200~BigUser:BigPass:{long_cookie}\r\x1b[201~\r\n'.encode('utf-8')
+        master_fd, slave_fd = pty.openpty()
+        result_holder = {}
+
+        def reader() -> None:
+            result_holder['text'] = read_multiline_unlimited(slave_fd)
+
+        t = threading.Thread(target=reader, daemon=True)
+        t.start()
+        try:
+            time.sleep(0.05)
+            # Escreve em blocos simulando Cmd+V no Terminal.app
+            for i in range(0, len(payload), 256):
+                os.write(master_fd, payload[i:i + 256])
+                time.sleep(0.005)
+            t.join(timeout=5.0)
+            self.assertFalse(t.is_alive(), 'Leitura TTY travou em vez de encerrar na linha vazia')
+        finally:
+            os.close(master_fd)
+            os.close(slave_fd)
+
+        self.assertEqual(result_holder.get('text'), f'BigUser:BigPass:{long_cookie}')
 
 
 class VSPhonePanelHttpIntegrationTests(unittest.TestCase):

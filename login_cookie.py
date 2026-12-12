@@ -55,7 +55,7 @@ def _bootstrap_webview_cookies_db(
     db_path: str,
     runner: Callable[..., bytes],
     *,
-    wait_seconds: float = 25.0,
+    wait_seconds: float = 40.0,
 ) -> bool:
     """Se o app nunca foi aberto, inicia rapidamente para o WebView criar o SQLite Cookies."""
     q_db = shlex.quote(db_path)
@@ -153,6 +153,11 @@ def inject_cookie_into_package(
 
         if has_db:
             runner(f'cp {shlex.quote(db_path)} {shlex.quote(str(tmp_db))} && chmod 666 {shlex.quote(str(tmp_db))}')
+        else:
+            print(
+                '[login] Aviso: WebView ainda não criou o banco Cookies nativo; criando SQLite inicial. '
+                'Se o app abrir deslogado na primeira vez, abra o Arceus até a tela de login e rode "vsphone login" novamente.'
+            )
         _ensure_cookies_table(tmp_db)
 
         has_st = (

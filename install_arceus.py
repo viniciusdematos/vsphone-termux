@@ -84,12 +84,13 @@ def _pick_best_apk_from_gofile_data(data: Dict[str, Any]) -> Optional[Dict[str, 
             candidates.append(item)
     if not candidates:
         return None
-    # Prefere o arquivo .apk mais recente ou maior (caso haja múltiplos arquivos na pasta)
+    # Prefere o arquivo .apk mais recente, maior e com sufixo 1.apk em caso de empate
     candidates.sort(
         key=lambda it: (
-            'arceus' in str(it.get('name') or '').lower(),
+            'arceus' in str(it.get('name') or '').lower() or 'noka' in str(it.get('name') or '').lower(),
             int(it.get('createTime') or 0),
             int(it.get('size') or 0),
+            str(it.get('name') or '').lower().endswith(' 1.apk') or str(it.get('name') or '').lower().endswith('_1.apk'),
         ),
         reverse=True,
     )
@@ -100,17 +101,20 @@ def resolve_gofile_apk(
     gofile_url: str,
     *,
     website_token: Optional[str] = None,
+    api_token: Optional[str] = None,
     request_fn: Callable[..., Dict[str, Any]] = _json_request,
 ) -> Tuple[str, str, str]:
-    """Resolve (download_url, filename, guest_token) via API oficial pública do Gofile."""
+    """Resolve (download_url, filename, account_token) via API oficial do Gofile."""
     content_id = extract_gofile_content_id(gofile_url)
     if not content_id:
         raise ValueError(f'Link Gofile inválido: {gofile_url}')
 
-    acc_resp = request_fn(GOFILE_ACCOUNTS_API, method='POST', timeout=20.0)
-    token = str(((acc_resp.get('data') or {}).get('token')) or '').strip()
+    token = (api_token or os.environ.get('GOFILE_TOKEN') or '').strip()
     if not token:
-        raise RuntimeError(f'Gofile não retornou token de convidado (status={acc_resp.get("status")})')
+        acc_resp = request_fn(GOFILE_ACCOUNTS_API, method='POST', timeout=20.0)
+        token = str(((acc_resp.get('data') or {}).get('token')) or '').strip()
+        if not token:
+            raise RuntimeError(f'Gofile não retornou token de convidado (status={acc_resp.get("status")})')
 
     headers: Dict[str, str] = {'Authorization': f'Bearer {token}'}
     wt = (website_token or os.environ.get('GOFILE_WT') or '').strip()
@@ -121,15 +125,27 @@ def resolve_gofile_apk(
     try:
         res = request_fn(content_url, method='GET', headers=headers, timeout=25.0)
     except urllib.error.HTTPError as err:
+        body_detail = ''
+        try:
+            body_detail = err.read().decode('utf-8', errors='replace').strip()
+        except Exception:
+            pass
+        if err.code == 401 and 'notPremium' in body_detail:
+            raise RuntimeError(
+                'Gofile retornou HTTP 401 (error-notPremium): a API pública do Gofile agora exige conta Premium. '
+                'Coloque o .apk em /sdcard/Download/ e rode "vsphone install-arceus --scan-downloads" '
+                '(ou "--apk /sdcard/Download/<arquivo>.apk").'
+            ) from err
         raise RuntimeError(
-            f'Gofile retornou HTTP {err.code}. Se o Gofile estiver exigindo verificação no navegador, '
-            f'baixe o APK manualmente em /sdcard/Download/ e rode: vsphone install-arceus --apk /sdcard/Download/<arquivo>.apk'
+            f'Gofile retornou HTTP {err.code}'
+            f'{f" ({body_detail[:120]})" if body_detail else ""}. '
+            f'Coloque o .apk em /sdcard/Download/ e rode "vsphone install-arceus --scan-downloads".'
         ) from err
 
     if str(res.get('status') or '').lower() != 'ok':
         raise RuntimeError(
             f'Gofile retornou status={res.get("status")!r}. '
-            f'Baixe o APK pelo navegador da VM para /sdcard/Download/ e rode com --apk.'
+            f'Baixe o APK pelo navegador da VM para /sdcard/Download/ e rode "vsphone install-arceus --scan-downloads".'
         )
 
     data = res.get('data') or {}
@@ -145,6 +161,7 @@ def download_file(
     dest: Path,
     *,
     cookie_token: str = '',
+    extra_headers: Optional[Dict[str, str]] = None,
     progress: bool = True,
     timeout: float = 120.0,
 ) -> Path:
@@ -153,6 +170,8 @@ def download_file(
     if cookie_token:
         headers['Cookie'] = f'accountToken={cookie_token}'
         headers['Authorization'] = f'Bearer {cookie_token}'
+    if extra_headers:
+        headers.update(extra_headers)
     req = urllib.request.Request(url, headers=headers)
     tmp = dest.with_suffix(dest.suffix + '.part')
     try:
@@ -207,6 +226,34 @@ def find_local_download_apk(search_dirs: Tuple[str, ...] = ('/sdcard/Download', 
     return found[0]
 
 
+def _list_all_packages(runner: Callable[..., bytes]) -> List[str]:
+    try:
+        out = runner('pm list packages 2>/dev/null || true', timeout=15.0).decode('utf-8', errors='replace')
+    except Exception:
+        return []
+    pkgs: List[str] = []
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith('package:'):
+            pkg = line[len('package:'):].strip()
+            if android_local.valid_package(pkg):
+                pkgs.append(pkg)
+    return pkgs
+
+
+def _filter_roblox_packages(all_packages: List[str]) -> List[str]:
+    installed_set = set(all_packages)
+    preferred_order = ('free.noka9', 'com.roblox.client', 'free.noka10', 'free.noka11', 'free.noka12')
+    result: List[str] = [p for p in preferred_order if p in installed_set]
+    for pkg in sorted(installed_set):
+        if pkg in result:
+            continue
+        low = pkg.lower()
+        if low.startswith('free.noka') or 'roblox' in low or 'arceus' in low:
+            result.append(pkg)
+    return result
+
+
 def install_apk_via_root(
     apk_path: Path,
     *,
@@ -218,7 +265,8 @@ def install_apk_via_root(
         raise ValueError(f'APK inválido: {msg}')
 
     runner = shell_fn or (lambda cmd, **kw: android_local.run_shell(cmd, as_root=True, timeout=kw.get('timeout', 180.0)))
-    before = set(android_local.detect_installed_roblox_packages(shell_fn=runner))
+    before_all = set(_list_all_packages(runner))
+    before_roblox = set(_filter_roblox_packages(list(before_all)))
 
     tmp_remote = f'/data/local/tmp/_vs_arceus_{os.getpid()}.apk'
     q_src = shlex.quote(str(apk_path))
@@ -237,14 +285,23 @@ def install_apk_via_root(
         except Exception:
             pass
 
-    after_list = android_local.detect_installed_roblox_packages(shell_fn=runner)
-    newly_added = [p for p in after_list if p not in before]
-    detected_pkg = newly_added[0] if newly_added else (after_list[0] if after_list else android_local.DEFAULT_ROBLOX_PACKAGE)
+    after_all = _list_all_packages(runner)
+    after_roblox = _filter_roblox_packages(after_all)
+    newly_added_roblox = [p for p in after_roblox if p not in before_roblox]
+    newly_added_any = [p for p in sorted(set(after_all) - before_all)]
+    if newly_added_roblox:
+        detected_pkg = newly_added_roblox[0]
+    elif newly_added_any:
+        detected_pkg = newly_added_any[0]
+    elif after_roblox:
+        detected_pkg = after_roblox[0]
+    else:
+        detected_pkg = android_local.DEFAULT_ROBLOX_PACKAGE
     return {
         'ok': True,
         'apk_path': str(apk_path),
         'package': detected_pkg,
-        'installed_packages': after_list,
+        'installed_packages': after_roblox or newly_added_any,
     }
 
 
@@ -279,30 +336,40 @@ def install_arceus(
     cfg_path: Optional[Path] = None,
     keep_apk: bool = False,
     website_token: Optional[str] = None,
+    api_token: Optional[str] = None,
+    shell_fn: Optional[Callable[..., bytes]] = None,
+    min_bytes: int = MIN_APK_BYTES,
 ) -> Dict[str, Any]:
     downloaded_tmp: Optional[Path] = None
     target_apk: Optional[Path] = apk_path
     try:
         if target_apk is None:
+            dl_dir = Path(tempfile.gettempdir()) / 'vsphone_arceus'
             if extract_gofile_content_id(url):
                 print(f'[arceus] Consultando Gofile: {url}')
-                dl_url, fname, token = resolve_gofile_apk(url, website_token=website_token)
+                dl_url, fname, token = resolve_gofile_apk(
+                    url,
+                    website_token=website_token,
+                    api_token=api_token,
+                )
                 print(f'[arceus] APK encontrado no Gofile: {fname}')
-                dl_dir = Path(tempfile.gettempdir()) / 'vsphone_arceus'
                 downloaded_tmp = dl_dir / fname
                 download_file(dl_url, downloaded_tmp, cookie_token=token, progress=True)
                 target_apk = downloaded_tmp
             else:
                 print(f'[arceus] Baixando APK direto: {url}')
-                dl_dir = Path(tempfile.gettempdir()) / 'vsphone_arceus'
                 downloaded_tmp = dl_dir / 'ArceusX.apk'
                 download_file(url, downloaded_tmp, progress=True)
                 target_apk = downloaded_tmp
 
         print(f'[arceus] Instalando {target_apk} via pm install...')
-        res = install_apk_via_root(target_apk)
+        res = install_apk_via_root(target_apk, shell_fn=shell_fn, min_bytes=min_bytes)
         if cfg_path is not None:
-            update_config_package(cfg_path, res['package'], gofile_url=url if extract_gofile_content_id(url) else None)
+            update_config_package(
+                cfg_path,
+                res['package'],
+                gofile_url=url if extract_gofile_content_id(url) else None,
+            )
         print(f'[arceus] Instalado com sucesso! Pacote detectado: {res["package"]}')
         return res
     finally:
@@ -312,12 +379,13 @@ def install_arceus(
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description='Baixa e instala o Arceus X no VSPhone via Termux.')
-    p.add_argument('--url', default=DEFAULT_GOFILE_URL, help=f'Link Gofile ou URL direta do APK (padrão: {DEFAULT_GOFILE_URL})')
+    p.add_argument('--url', default=DEFAULT_GOFILE_URL, help=f'URL direta do .apk ou link Gofile (padrão: {DEFAULT_GOFILE_URL})')
     p.add_argument('--apk', type=Path, default=None, help='Caminho para um .apk já baixado (ex: /sdcard/Download/ArceusX.apk)')
     p.add_argument('--scan-downloads', action='store_true', help='Usa o .apk mais recente encontrado em /sdcard/Download')
     p.add_argument('--config', type=Path, default=Path(__file__).resolve().parent / 'monitor_termux.json', help='monitor_termux.json a atualizar')
     p.add_argument('--keep-apk', action='store_true', help='Mantém o APK baixado em disco após instalar')
-    p.add_argument('--gofile-wt', default='', help='Opcional: header X-Website-Token do Gofile se exigido')
+    p.add_argument('--gofile-wt', default='', help='Opcional: header X-Website-Token do Gofile')
+    p.add_argument('--gofile-token', default='', help='Opcional: token de conta Gofile Premium (ou env GOFILE_TOKEN)')
     return p
 
 
@@ -342,6 +410,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             cfg_path=args.config,
             keep_apk=args.keep_apk,
             website_token=args.gofile_wt or None,
+            api_token=args.gofile_token or None,
         )
         return 0
     except Exception as err:
@@ -349,7 +418,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         fallback = find_local_download_apk()
         if apk is None and fallback is not None:
             print(f'Dica: encontrei um APK local em {fallback}. Você pode instalar com:', file=sys.stderr)
-            print(f'  python3 {Path(__file__).name} --apk {shlex.quote(str(fallback))}', file=sys.stderr)
+            print(f'  vsphone install-arceus --apk {shlex.quote(str(fallback))}', file=sys.stderr)
         return 1
 
 

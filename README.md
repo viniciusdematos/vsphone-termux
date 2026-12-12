@@ -27,12 +27,13 @@ Sem dependências externas: usa apenas Python 3 padrão no Mac e no Termux.
 Um único comando no Termux:
 
 ```bash
-pkg update -y && pkg install -y git python && git clone https://github.com/<SEU_USUARIO>/vsphone-termux.git ~/vsphone-termux && cd ~/vsphone-termux && bash bootstrap.sh
+pkg update -y && pkg install -y git python && git clone https://github.com/viniciusdematos/vsphone-termux.git ~/vsphone-termux && cd ~/vsphone-termux && bash bootstrap.sh
 ```
 
 O `bootstrap.sh` instala os comandos globais `vsphone` e `watchdog-vs` e abre o wizard (`vsphone setup`):
 1. Configura `vm_label` (`VSPHONE_01`, `VSPHONE_02`...), URL do Painel VSPhone (`http://<IP-TAILSCALE-MAC>:8788/api/telemetry/sync`), token `panel/data/sync_token.txt` e Discord Webhook (opcional).
-2. Baixa e instala o **Arceus X** de `https://gofile.io/d/G4ADIkEC` (com detecção automática do pacote e fallback `--apk /sdcard/Download/...`).
+2. Instala o **Arceus X** detectando automaticamente o `.apk` colocado em `/sdcard/Download/` (ou aceitando caminho manual / URL direta `.apk`), detectando o pacote recém-instalado e salvando em `monitor_termux.json`.
+   *(Nota: a API pública do Gofile agora retorna `401 error-notPremium` para contas gratuitas; por isso o fluxo padrão é baixar o `.apk` para `/sdcard/Download/` na VM e instalar via `vsphone setup` ou `vsphone install-arceus --scan-downloads`.)*
 3. Loga a conta no Arceus X **puxando automaticamente o próximo clone livre do Painel VSPhone** (sem precisar colar cookie na mão no Termux; já marca `vm_label` e muda o status para `upando`), ou aceita cookie manual.
 4. Instala o script padrão do **Banana Hub** em `/sdcard/Arceus X/Autoexec/text.txt` com a key individual daquela VM.
 5. Aplica o pacote completo de otimização de RAM (`lua/ClientAppSettings.json`, `lua/00_lite_optimizer.lua` com 3D OFF + FPS 12 pós-boot, `lua/watchdog_telemetry.lua`, desativação de `:personaIsolate`/`:isolate` e debloat seguro com GMS + os 4 providers juntos).
@@ -55,7 +56,7 @@ vsphone login                     # cola cookie .ROBLOSECURITY manualmente
 
 vsphone set-key                   # define/troca a key do Banana Hub desta VM
 vsphone set-key --show            # mostra a key mascarada
-vsphone install-arceus            # baixa e instala Arceus X do Gofile (ou --apk / --scan-downloads)
+vsphone install-arceus --scan-downloads  # instala o .apk mais recente de /sdcard/Download/ (ou --apk / --url)
 vsphone optimize                  # reaplica pacote de RAM (ou --restore para reverter)
 vsphone update                    # git pull --ff-only + atualiza Lua/FFlags + reinicia watchdog
 ```

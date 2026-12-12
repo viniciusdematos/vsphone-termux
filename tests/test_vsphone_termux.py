@@ -125,6 +125,46 @@ class InstallArceusTests(unittest.TestCase):
             updated = json.loads(cfg_file.read_text(encoding='utf-8'))
             self.assertEqual(updated['accounts']['main']['roblox_package'], 'com.roblox.client')
 
+    def test_root_install_detects_custom_new_package_name(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            good = Path(td) / 'Noka Arceus Lite [FREE, A12+, Non-Floating] 1.apk'
+            good.write_bytes(b'PK\x03\x04' + b'\x00' * 128)
+            pm_list_calls = [0]
+
+            def fake_runner(cmd: str, **_kw) -> bytes:
+                if cmd.startswith('pm list packages'):
+                    pm_list_calls[0] += 1
+                    if pm_list_calls[0] == 1:
+                        return b'package:com.termux\n'
+                    return b'package:com.termux\npackage:com.custom.executor1\n'
+                if 'pm install' in cmd:
+                    return b'Success\n'
+                return b''
+
+            res = install_arceus.install_apk_via_root(good, shell_fn=fake_runner, min_bytes=64)
+            self.assertTrue(res['ok'])
+            self.assertEqual(res['package'], 'com.custom.executor1')
+
+    def test_gofile_not_premium_returns_actionable_error(self) -> None:
+        import io
+        import urllib.error
+
+        def fake_req(url: str, *, method: str = 'GET', headers=None, timeout: float = 20.0):
+            if url == install_arceus.GOFILE_ACCOUNTS_API:
+                return {'status': 'ok', 'data': {'token': 'guest-tok'}}
+            raise urllib.error.HTTPError(
+                url,
+                401,
+                'Unauthorized',
+                hdrs=None,
+                fp=io.BytesIO(b'{"status":"error-notPremium","data":{}}'),
+            )
+
+        with self.assertRaises(RuntimeError) as ctx:
+            install_arceus.resolve_gofile_apk('https://gofile.io/d/G4ADIkEC', request_fn=fake_req)
+        self.assertIn('error-notPremium', str(ctx.exception))
+        self.assertIn('--scan-downloads', str(ctx.exception))
+
 
 class LoginCookieTests(unittest.TestCase):
     def test_normalize_cookie(self) -> None:
