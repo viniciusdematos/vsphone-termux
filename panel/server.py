@@ -62,11 +62,36 @@ def ensure_sync_token(token_path: Path) -> str:
     return tok
 
 
+_PROXY_HEADERS = (
+    'CF-Connecting-IP',
+    'CF-Ray',
+    'CF-Visitor',
+    'True-Client-IP',
+    'X-Forwarded-For',
+    'X-Forwarded-Host',
+    'X-Forwarded-Proto',
+    'X-Real-IP',
+    'Forwarded',
+    'Via',
+    'Ngrok-Trace-Id',
+    'X-Original-Host',
+)
+
+
 def _is_loopback_ip(ip: str) -> bool:
     clean = (ip or '').strip().lower()
     if clean.startswith('::ffff:'):
         clean = clean[7:]
     return clean in ('127.0.0.1', '::1', 'localhost')
+
+
+def _is_localhost_host_header(host_header: str) -> bool:
+    raw = (host_header or '').strip()
+    if not raw:
+        return False
+    parsed = urlparse(f'http://{raw}')
+    host = (parsed.hostname or '').lower()
+    return host in ('127.0.0.1', 'localhost', '::1')
 
 
 def _is_localhost_origin(origin: str) -> bool:
@@ -160,11 +185,18 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
             return None, 'Corpo JSON deve ser um objeto'
         return parsed, None
 
+    def _has_proxy_headers(self) -> bool:
+        return any(bool((self.headers.get(h) or '').strip()) for h in _PROXY_HEADERS)
+
     def _require_localhost(self) -> bool:
-        if not _is_loopback_ip(self._client_ip()):
+        if (
+            not _is_loopback_ip(self._client_ip())
+            or self._has_proxy_headers()
+            or not _is_localhost_host_header(self.headers.get('Host') or '')
+        ):
             self._send_json(
                 HTTPStatus.FORBIDDEN,
-                {'ok': False, 'error': 'UI e credenciais só podem ser acessadas em localhost (127.0.0.1).'},
+                {'ok': False, 'error': 'UI e credenciais só podem ser acessadas diretamente em localhost (127.0.0.1), nunca via túnel ou rede externa.'},
             )
             return False
         return True

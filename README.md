@@ -9,7 +9,8 @@ Sem dependências externas: usa apenas Python 3 padrão no Mac e no Termux.
 ## 1. No Mac: Painel VSPhone + Pasta Automática de Clones (`.txt`)
 
 1. Dê duplo clique em `PAINEL VSPHONE.command` (ou rode `python3 panel/server.py` na raiz do repositório).
-2. O painel abre em `http://127.0.0.1:8788/` (acesso web restrito a `localhost`), gera o token em `panel/data/sync_token.txt` (`chmod 600`) e cria automaticamente a pasta monitorada:
+2. **(Opcional — sem instalar Tailscale nas VMs):** dê duplo clique em `TUNEL PAINEL VSPHONE.command` para abrir um túnel HTTPS temporário (`https://*.trycloudflare.com`) apontando para a porta `8788`. A UI web e o CRUD de contas continuam bloqueados fora de `127.0.0.1` (rejeitam qualquer requisição com cabeçalho de túnel/proxy ou `Host` externo); apenas as rotas autenticadas por `X-Sync-Token` respondem pelo túnel.
+3. O painel abre em `http://127.0.0.1:8788/` (acesso web restrito a `localhost`), gera o token em `panel/data/sync_token.txt` (`chmod 600`) e cria automaticamente a pasta monitorada:
    - **Jogue seus `.txt` aqui:** `panel/importar_clones/`
    - **Movidos após importar:** `panel/importar_clones/importados/`
    - **Relatórios de linhas inválidas (se houver):** `panel/importar_clones/erros/`
@@ -56,6 +57,7 @@ vsphone login                     # cola cookie .ROBLOSECURITY manualmente
 
 vsphone set-key                   # define/troca a key do Banana Hub desta VM
 vsphone set-key --show            # mostra a key mascarada
+vsphone set-panel-url <URL>       # atualiza a URL do túnel HTTPS do painel (ex: https://xxx.trycloudflare.com)
 vsphone install-arceus --scan-downloads  # instala o .apk mais recente de /sdcard/Download/ (ou --apk / --url)
 vsphone optimize                  # reaplica pacote de RAM (ou --restore para reverter)
 vsphone update                    # git pull --ff-only + atualiza Lua/FFlags + reinicia watchdog

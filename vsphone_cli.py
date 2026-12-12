@@ -74,6 +74,19 @@ def _find_watchdog_pids() -> List[int]:
     return pids
 
 
+def normalize_panel_sync_url(raw: str) -> str:
+    """Aceita URL base do túnel (`https://xxx.trycloudflare.com`) ou endpoint completo `/api/telemetry/sync`."""
+    clean = (raw or '').strip()
+    if not clean:
+        return ''
+    if not (clean.startswith('http://') or clean.startswith('https://')):
+        clean = 'https://' + clean
+    clean = clean.rstrip('/')
+    if not clean.endswith('/api/telemetry/sync'):
+        clean = f'{clean}/api/telemetry/sync'
+    return clean
+
+
 def _ask_yes_no(prompt: str, *, default: bool = True) -> bool:
     suffix = '[S/n]' if default else '[s/N]'
     ans = input(f'{prompt} {suffix}: ').strip().lower()
@@ -101,13 +114,15 @@ def cmd_setup(args: argparse.Namespace) -> int:
     vm_label = input(f'Label desta VM no painel [{cur_vm}]: ').strip() or cur_vm
     ps['vm_label'] = vm_label
 
-    panel_url = input(f'URL do Painel VSPhone no Mac via Tailscale [{cur_url}] (digite "off" para desativar): ').strip()
+    panel_url = input(
+        f'URL do Painel VSPhone (túnel https://*.trycloudflare.com ou Tailscale) [{cur_url}] (ou "off"): '
+    ).strip()
     if panel_url.lower() == 'off':
         ps['enabled'] = False
         cfg.setdefault('challenge', {})['use_mac'] = False
     else:
         if panel_url:
-            ps['url'] = panel_url
+            ps['url'] = normalize_panel_sync_url(panel_url)
         ps['enabled'] = True
         cfg.setdefault('challenge', {})['use_mac'] = True
         tok_path = ROOT / str(ps.get('token_file') or 'data/sync_token.txt')
@@ -232,6 +247,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     print('  vsphone login --from-panel     # puxar próximo clone livre do painel do Mac')
     print('  vsphone login                  # colar cookie manualmente')
     print('  vsphone set-key                # trocar key do Banana Hub')
+    print('  vsphone set-panel-url <URL>    # atualizar URL do túnel HTTPS do painel')
 
     if _ask_yes_no('\nDeseja iniciar o watchdog em background agora?', default=True):
         return cmd_start(argparse.Namespace(config=cfg_path, foreground=False, verbose=True))
@@ -386,6 +402,31 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if ok_all else 1
 
 
+def cmd_set_panel_url(args: argparse.Namespace) -> int:
+    cfg_path: Path = args.config
+    cfg = ensure_config_exists(cfg_path)
+    ps = cfg.setdefault('panel_sync', {})
+    raw_url = (args.url or '').strip()
+    if not raw_url:
+        raw_url = input('Nova URL do Painel VSPhone (ex: https://xxx.trycloudflare.com ou "off"): ').strip()
+    if not raw_url:
+        print('ERRO: URL vazia.', file=sys.stderr)
+        return 1
+    if raw_url.lower() == 'off':
+        ps['enabled'] = False
+        cfg.setdefault('challenge', {})['use_mac'] = False
+        save_config_atomic(cfg_path, cfg)
+        print('[vsphone] Sincronização com o painel desativada.')
+        return 0
+    normalized = normalize_panel_sync_url(raw_url)
+    ps['url'] = normalized
+    ps['enabled'] = True
+    cfg.setdefault('challenge', {})['use_mac'] = True
+    save_config_atomic(cfg_path, cfg)
+    print(f'[vsphone] URL do painel atualizada: {normalized}')
+    return 0
+
+
 def cmd_update(args: argparse.Namespace) -> int:
     was_running = bool(_find_watchdog_pids())
     print('[update] Atualizando repositório via git pull --ff-only...')
@@ -424,6 +465,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_key = sub.add_parser('set-key', help='Configura a key do Banana Hub no script padrão')
     p_key.add_argument('rest', nargs=argparse.REMAINDER)
 
+    p_purl = sub.add_parser('set-panel-url', help='Atualiza a URL do Painel VSPhone (túnel trycloudflare ou Tailscale)')
+    p_purl.add_argument('url', nargs='?', default='', help='URL do túnel (ex: https://xxx.trycloudflare.com) ou "off"')
+
     p_opt = sub.add_parser('optimize', help='Aplica (ou restaura) o pacote completo de otimização de RAM')
     p_opt.add_argument('rest', nargs=argparse.REMAINDER)
 
@@ -454,6 +498,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return login_cookie.main(['--config', str(args.config), *args.rest])
     if args.command == 'set-key':
         return banana_config.main(list(args.rest))
+    if args.command == 'set-panel-url':
+        return cmd_set_panel_url(args)
     if args.command == 'optimize':
         return optimize_local.main(list(args.rest))
     if args.command == 'start':

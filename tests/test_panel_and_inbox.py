@@ -268,6 +268,74 @@ class VSPhonePanelHttpIntegrationTests(unittest.TestCase):
             html = resp.read().decode('utf-8')
         self.assertIn('Painel VSPhone', html)
 
+    def test_tunnel_or_proxy_headers_block_ui_and_crud_but_allow_sync_token_routes(self) -> None:
+        self.store.create_account({
+            'username': 'ContaTunel',
+            'password': 'SecretPassword123',
+            'cookies': FAKE_COOKIE_1,
+            'status': 'estoque',
+        })
+
+        # Simula requisição vinda de cloudflared (socket 127.0.0.1, mas com Host externo ou headers CF/X-Forwarded-For)
+        blocked_header_sets = [
+            {'Host': 'demo-random.trycloudflare.com'},
+            {'CF-Connecting-IP': '203.0.113.10'},
+            {'X-Forwarded-For': '203.0.113.10'},
+            {'CF-Ray': '1234567890abcdef-GRU'},
+        ]
+        for path in ('/', '/api/accounts', '/api/stats'):
+            for hdrs in blocked_header_sets:
+                req = urllib.request.Request(f'{self.base_url}{path}', headers=hdrs, method='GET')
+                with self.assertRaises(urllib.error.HTTPError, msg=f'Deveria bloquear {path} com {hdrs}') as ctx:
+                    urllib.request.urlopen(req, timeout=5)
+                self.assertEqual(ctx.exception.code, 403)
+
+        # POST /api/import também bloqueado via túnel
+        req_imp = urllib.request.Request(
+            f'{self.base_url}/api/import',
+            data=b'{"text":"a:b"}',
+            headers={'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.10'},
+            method='POST',
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx_imp:
+            urllib.request.urlopen(req_imp, timeout=5)
+        self.assertEqual(ctx_imp.exception.code, 403)
+
+        # Rotas de VM com X-Sync-Token continuam funcionando normalmente através do túnel
+        tunnel_auth_headers = {
+            'Host': 'demo-random.trycloudflare.com',
+            'CF-Connecting-IP': '203.0.113.10',
+            'X-Forwarded-For': '203.0.113.10',
+            'X-Sync-Token': self.token,
+        }
+        req_ping = urllib.request.Request(f'{self.base_url}/api/telemetry/ping', headers=tunnel_auth_headers)
+        with urllib.request.urlopen(req_ping, timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertTrue(json.loads(resp.read().decode('utf-8'))['ok'])
+
+        req_pull = urllib.request.Request(
+            f'{self.base_url}/api/accounts/pull-cookie',
+            data=json.dumps({'vm_label': 'VSPHONE_01'}).encode('utf-8'),
+            headers={**tunnel_auth_headers, 'Content-Type': 'application/json'},
+            method='POST',
+        )
+        with urllib.request.urlopen(req_pull, timeout=5) as resp:
+            pulled = json.loads(resp.read().decode('utf-8'))
+        self.assertTrue(pulled['ok'])
+        self.assertEqual(pulled['account']['username'], 'ContaTunel')
+        self.assertEqual(pulled['account']['cookies'], FAKE_COOKIE_1)
+
+        # Sem token pelo túnel continua retornando 401
+        req_no_tok = urllib.request.Request(
+            f'{self.base_url}/api/accounts/pull-cookie',
+            data=b'{"vm_label":"VSPHONE_02"}',
+            headers={'Host': 'demo-random.trycloudflare.com', 'CF-Connecting-IP': '203.0.113.10', 'Content-Type': 'application/json'},
+            method='POST',
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx_401:
+            urllib.request.urlopen(req_no_tok, timeout=5)
+        self.assertEqual(ctx_401.exception.code, 401)
+
 
 if __name__ == '__main__':
     unittest.main()

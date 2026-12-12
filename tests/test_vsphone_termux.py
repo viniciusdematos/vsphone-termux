@@ -344,6 +344,33 @@ class WatchdogAndPanelSyncTests(unittest.TestCase):
             self.assertTrue(target.is_file())
             self.assertIn('main', cfg['accounts'])
 
+    def test_vsphone_cli_normalize_and_set_panel_url(self) -> None:
+        self.assertEqual(
+            vsphone_cli.normalize_panel_sync_url('https://abc-123.trycloudflare.com'),
+            'https://abc-123.trycloudflare.com/api/telemetry/sync',
+        )
+        self.assertEqual(
+            vsphone_cli.normalize_panel_sync_url('https://abc-123.trycloudflare.com/'),
+            'https://abc-123.trycloudflare.com/api/telemetry/sync',
+        )
+        self.assertEqual(
+            vsphone_cli.normalize_panel_sync_url('https://abc-123.trycloudflare.com/api/telemetry/sync'),
+            'https://abc-123.trycloudflare.com/api/telemetry/sync',
+        )
+        self.assertEqual(
+            vsphone_cli.normalize_panel_sync_url('abc-123.trycloudflare.com'),
+            'https://abc-123.trycloudflare.com/api/telemetry/sync',
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / 'monitor_termux.json'
+            rc = vsphone_cli.main(['--config', str(target), 'set-panel-url', 'https://meu-tunel.trycloudflare.com'])
+            self.assertEqual(rc, 0)
+            cfg = json.loads(target.read_text(encoding='utf-8'))
+            self.assertTrue(cfg['panel_sync']['enabled'])
+            self.assertEqual(cfg['panel_sync']['url'], 'https://meu-tunel.trycloudflare.com/api/telemetry/sync')
+            self.assertTrue(cfg['challenge']['use_mac'])
+
 
 if __name__ == '__main__':
     unittest.main()
