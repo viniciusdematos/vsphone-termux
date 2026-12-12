@@ -73,8 +73,9 @@ def read_installed_key(
     shell_fn: Optional[Callable[..., bytes]] = None,
 ) -> Optional[str]:
     runner = shell_fn or (lambda cmd, **kw: android_local.run_shell(cmd, as_root=True, timeout=kw.get('timeout', 10.0)))
+    resolve = android_local.shell_resolve_storage_var('_DST', target_path)
     try:
-        raw = runner(f'cat {shlex.quote(target_path)} 2>/dev/null || true', timeout=10.0).decode('utf-8', errors='replace')
+        raw = runner(f'{resolve} cat "$_DST" 2>/dev/null || true', timeout=10.0).decode('utf-8', errors='replace')
     except Exception:
         return None
     return extract_key_from_script(raw)
@@ -89,9 +90,12 @@ def install_banana_script(
     rendered = render_banana_script(key)
     runner = shell_fn or (lambda cmd, **kw: android_local.run_shell(cmd, as_root=True, timeout=kw.get('timeout', 15.0)))
     parent_dir = str(Path(target_path).parent)
-    q_dir = shlex.quote(parent_dir)
-    q_dst = shlex.quote(target_path)
-    q_bak = shlex.quote(f'{target_path}.orig.bak')
+    grandparent_dir = str(Path(parent_dir).parent)
+    resolve = (
+        android_local.shell_resolve_storage_var('_DST', target_path)
+        + android_local.shell_resolve_storage_var('_DIR', parent_dir)
+        + android_local.shell_resolve_storage_var('_GP', grandparent_dir)
+    )
 
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', prefix='vs_banana_', suffix='.txt', delete=False) as tf:
         tf.write(rendered)
@@ -100,9 +104,13 @@ def install_banana_script(
         os.chmod(tmp_path, 0o600)
         q_src = shlex.quote(str(tmp_path))
         runner(
-            f'mkdir -p {q_dir} && '
-            f'if [ -f {q_dst} ] && [ ! -f {q_bak} ]; then cp -f {q_dst} {q_bak}; fi && '
-            f'cp -f {q_src} {q_dst} && chmod 644 {q_dst}',
+            f'{resolve} '
+            f'mkdir -p "$_DIR" && '
+            f'if [ -f "$_DST" ] && [ ! -f "$_DST.orig.bak" ]; then cp -f "$_DST" "$_DST.orig.bak"; fi && '
+            f'cp -f {q_src} "$_DST" && '
+            f'chown 1023:1023 "$_GP" "$_DIR" "$_DST" 2>/dev/null || true; '
+            f'chmod 770 "$_GP" "$_DIR" 2>/dev/null || true; '
+            f'chmod 660 "$_DST" 2>/dev/null || chmod 644 "$_DST" 2>/dev/null || true',
             timeout=15.0,
         )
     finally:

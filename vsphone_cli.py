@@ -223,8 +223,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
     print(f'\n[setup] Script padrão Banana Hub -> {banana_config.DEFAULT_SCRIPT_PATH}')
     new_key = getpass.getpass(f'Key do Banana Hub para esta VM ({key_hint}): ').strip()
     if new_key:
-        dst = banana_config.install_banana_script(new_key)
-        print(f'[setup] Script Banana Hub salvo em {dst} (key={banana_config.mask_key(new_key)}).')
+        try:
+            dst = banana_config.install_banana_script(new_key)
+            print(f'[setup] Script Banana Hub salvo em {dst} (key={banana_config.mask_key(new_key)}).')
+        except Exception as err:
+            print(f'[setup] Falha ao gravar script Banana Hub: {err}', file=sys.stderr)
+            print('[setup] Você pode tentar novamente com: vsphone set-key')
     elif existing_key:
         print(f'[setup] Mantendo key atual ({banana_config.mask_key(existing_key)}).')
     else:

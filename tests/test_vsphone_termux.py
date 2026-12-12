@@ -61,6 +61,15 @@ class BananaConfigTests(unittest.TestCase):
         self.assertEqual(dst, banana_config.DEFAULT_SCRIPT_PATH)
         self.assertIn('getgenv().Key = "MY-KEY-99"', written['content'])
         self.assertIn('/sdcard/Arceus X/Autoexec/text.txt', written['cmd'])
+        self.assertIn('/data/media/0/Arceus X/Autoexec/text.txt', written['cmd'])
+        self.assertEqual(
+            android_local.to_root_storage_path('/sdcard/Arceus X/Autoexec/text.txt'),
+            '/data/media/0/Arceus X/Autoexec/text.txt',
+        )
+        self.assertEqual(
+            android_local.to_root_storage_path('/storage/emulated/0/Download/a.apk'),
+            '/data/media/0/Download/a.apk',
+        )
 
 
 class InstallArceusTests(unittest.TestCase):

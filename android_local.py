@@ -110,6 +110,31 @@ def valid_package(value: Optional[str]) -> bool:
     return isinstance(value, str) and bool(_PACKAGE_RE.fullmatch(value))
 
 
+def to_root_storage_path(path: str) -> str:
+    """Converte `/sdcard/...` ou `/storage/emulated/0/...` para `/data/media/0/...`.
+
+    No VSPhone Android 12, comandos root chamados pelo Termux rodam no sandbox SELinux
+    `u:r:xu_app_shell:s0`, onde o FUSE em `/sdcard` retorna EACCES (`Permission denied`),
+    mas o diretório subjacente `/data/media/0` é totalmente acessível como root.
+    """
+    clean = str(path or '')
+    for prefix in ('/sdcard/', '/storage/emulated/0/'):
+        if clean.startswith(prefix):
+            return '/data/media/0/' + clean[len(prefix):]
+    if clean in ('/sdcard', '/storage/emulated/0'):
+        return '/data/media/0'
+    return clean
+
+
+def shell_resolve_storage_var(var_name: str, path: str) -> str:
+    """Gera trecho shell que escolhe `/data/media/0/...` quando existir (fallback para `path`)."""
+    orig = str(path or '')
+    alt = to_root_storage_path(orig)
+    if alt == orig:
+        return f'{var_name}={shlex.quote(orig)};'
+    return f'if [ -d /data/media/0 ]; then {var_name}={shlex.quote(alt)}; else {var_name}={shlex.quote(orig)}; fi;'
+
+
 def valid_deep_link(value: Optional[str]) -> bool:
     return isinstance(value, str) and bool(_DEEP_LINK_RE.fullmatch(value))
 
@@ -589,18 +614,22 @@ def _build_probe_shell(
     username: Optional[str] = None,
 ) -> str:
     q_pkg = shlex.quote(pkg)
-    q_autoexec = shlex.quote(f'{autoexec_dir.rstrip("/")}/{TELEMETRY_SCRIPT_NAME}')
-    q_autoexec_alt = shlex.quote(f'{autoexec_dir.rstrip("/")}/00_{TELEMETRY_SCRIPT_NAME}')
-    ws = workspace_dir.rstrip('/')
+    ae_base = autoexec_dir.rstrip('/')
+    ws_base = workspace_dir.rstrip('/')
     has_user = isinstance(username, str) and bool(username.strip())
-    q_ws = shlex.quote(ws)
-    q_user_telem = shlex.quote(f'{ws}/{telemetry_filename(username)}')
-    q_legacy_telem = shlex.quote(f'{ws}/{TELEMETRY_JSON_NAME}')
+    q_user_telem_name = shlex.quote(telemetry_filename(username))
+    q_legacy_telem_name = shlex.quote(TELEMETRY_JSON_NAME)
+    q_telem_script = shlex.quote(TELEMETRY_SCRIPT_NAME)
+    q_telem_script_alt = shlex.quote(f'00_{TELEMETRY_SCRIPT_NAME}')
     q_app_storage = shlex.quote(f'/data/data/{pkg}/files/appData/LocalStorage/appStorage.json')
     q_prefs_xml = shlex.quote(f'/data/data/{pkg}/shared_prefs/prefs.xml')
     grep_flags = ' '.join(f'-e {shlex.quote(p)}' for p in _LOG_FIXED_FILTERS)
     logs_dir = f'/data/data/{pkg}/files/appData/logs'
     q_logs_dir = shlex.quote(logs_dir)
+    resolve_dirs = (
+        shell_resolve_storage_var('_AE_DIR', ae_base)
+        + shell_resolve_storage_var('_WS_DIR', ws_base)
+    )
 
     root_log_cmd = (
         'if [ -f /dev/memcg/memory.stat ]; then '
@@ -640,19 +669,20 @@ def _build_probe_shell(
         'fi;'
         'if [ -n "$PID" ]; then echo "PID=$PID";echo "RSS=$RSS";echo "PSTART=$(stat -c %Y "/proc/$PID" 2>/dev/null||echo 0)";'
         'else echo "PID=";echo "RSS=";echo "PSTART=";fi;'
-        f'if [ -f {q_autoexec} ]||[ -f {q_autoexec_alt} ]; then echo "AUTOEXEC=1";else echo "AUTOEXEC=0";fi;'
+        f'{resolve_dirs}'
+        f'if [ -f "$_AE_DIR"/{q_telem_script} ]||[ -f "$_AE_DIR"/{q_telem_script_alt} ]; then echo "AUTOEXEC=1";else echo "AUTOEXEC=0";fi;'
         'APP_USER="";'
         f'[ -f {q_prefs_xml} ] && APP_USER=$(grep \'name="username">\' {q_prefs_xml} 2>/dev/null|head -n 1|sed \'s/.*name="username">//;s/<.*//\');'
         f'[ -z "$APP_USER" ] && [ -f {q_app_storage} ] && APP_USER=$(grep -o \'"Username":"[^"]*"\' {q_app_storage} 2>/dev/null|head -n 1|cut -d\'"\' -f4);'
         'echo "APP_USER=$APP_USER";TELEM_FILE="";'
         'if [ -n "$APP_USER" ]; then '
         'SU=$(printf \'%s\' "$APP_USER"|tr A-Z a-z|sed \'s/[^a-z0-9_.-]/_/g\');'
-        f'TF={q_ws}"/watchdog_telemetry_${{SU}}.json";[ -f "$TF" ] && TELEM_FILE="$TF";'
+        'TF="$_WS_DIR/watchdog_telemetry_${SU}.json";[ -f "$TF" ] && TELEM_FILE="$TF";'
         'fi;'
         + (
-            f'[ -z "$APP_USER" ] && [ -z "$TELEM_FILE" ] && [ -f {q_user_telem} ] && TELEM_FILE={q_user_telem};'
+            f'[ -z "$APP_USER" ] && [ -z "$TELEM_FILE" ] && [ -f "$_WS_DIR"/{q_user_telem_name} ] && TELEM_FILE="$_WS_DIR"/{q_user_telem_name};'
             if has_user
-            else f'[ -z "$APP_USER" ] && [ -z "$TELEM_FILE" ] && [ -f {q_legacy_telem} ] && TELEM_FILE={q_legacy_telem};'
+            else f'[ -z "$APP_USER" ] && [ -z "$TELEM_FILE" ] && [ -f "$_WS_DIR"/{q_legacy_telem_name} ] && TELEM_FILE="$_WS_DIR"/{q_legacy_telem_name};'
         )
         + 'if [ -n "$TELEM_FILE" ]; then echo "TELEM_MTIME=$(stat -c %Y "$TELEM_FILE" 2>/dev/null||echo 0)";else echo "TELEM_MTIME=";fi;'
         'echo "===WD_STACKS===";am stack list 2>/dev/null||true;'
@@ -815,12 +845,9 @@ def clear_telemetry_file(
 ) -> None:
     ws = workspace_dir.rstrip('/')
     runner = shell_fn or (lambda cmd, **kw: run_shell(cmd, as_root=True, timeout=kw.get('timeout', 10.0)))
-    # Quando username é informado, apaga apenas o arquivo dedicado dessa conta para não interferir na irmã.
-    if isinstance(username, str) and username.strip():
-        files = [f'{ws}/{telemetry_filename(username)}']
-    else:
-        files = [f'{ws}/{TELEMETRY_JSON_NAME}']
-    cmd = 'rm -f ' + ' '.join(shlex.quote(f) for f in files) + ' 2>/dev/null || true'
+    fname = telemetry_filename(username) if (isinstance(username, str) and username.strip()) else TELEMETRY_JSON_NAME
+    resolve = shell_resolve_storage_var('_WS_DIR', ws)
+    cmd = f'{resolve} rm -f "$_WS_DIR"/{shlex.quote(fname)} 2>/dev/null || true'
     runner(cmd, timeout=10.0)
 
 
@@ -863,21 +890,35 @@ def deploy_lua_assets(
     """Copia watchdog_telemetry.lua, 00_lite_optimizer.lua e ClientAppSettings.json."""
     runner = shell_fn or (lambda cmd, **kw: run_shell(cmd, as_root=True, timeout=kw.get('timeout', 15.0)))
     deployed: List[str] = []
-    ae = Path(autoexec_dir)
-    runner(f'mkdir -p {shlex.quote(str(ae))}', timeout=10.0)
+    ae_base = autoexec_dir.rstrip('/')
+    ae_parent_base = str(Path(ae_base).parent)
+    resolve_ae = (
+        shell_resolve_storage_var('_AE_DIR', ae_base)
+        + shell_resolve_storage_var('_AE_PARENT', ae_parent_base)
+    )
+    runner(
+        f'{resolve_ae} mkdir -p "$_AE_DIR" && '
+        f'chown 1023:1023 "$_AE_PARENT" "$_AE_DIR" 2>/dev/null || true; '
+        f'chmod 770 "$_AE_PARENT" "$_AE_DIR" 2>/dev/null || true',
+        timeout=10.0,
+    )
     for name in (TELEMETRY_SCRIPT_NAME, '00_lite_optimizer.lua'):
         src = lua_dir / name
         if src.is_file():
-            dst = ae / name
-            runner(f'cp -f {shlex.quote(str(src))} {shlex.quote(str(dst))}', timeout=10.0)
+            q_name = shlex.quote(name)
+            runner(
+                f'{resolve_ae} cp -f {shlex.quote(str(src))} "$_AE_DIR"/{q_name} && '
+                f'chown 1023:1023 "$_AE_DIR"/{q_name} 2>/dev/null || true; '
+                f'chmod 660 "$_AE_DIR"/{q_name} 2>/dev/null || true',
+                timeout=10.0,
+            )
             deployed.append(name)
             if name == TELEMETRY_SCRIPT_NAME:
                 # Remove cópias antigas com prefixo 00_ (em Autoexec e Script Hub do Arceus X)
                 # que executariam antes em ordem alfabética e bloqueariam a versão nova via guard.
-                dup_ae = ae / f'00_{TELEMETRY_SCRIPT_NAME}'
-                dup_hub = ae.parent / 'Script Hub' / f'00_{TELEMETRY_SCRIPT_NAME}'
+                q_dup = shlex.quote(f'00_{TELEMETRY_SCRIPT_NAME}')
                 runner(
-                    f'rm -f {shlex.quote(str(dup_ae))} {shlex.quote(str(dup_hub))} 2>/dev/null || true',
+                    f'{resolve_ae} rm -f "$_AE_DIR"/{q_dup} "$_AE_PARENT/Script Hub"/{q_dup} 2>/dev/null || true',
                     timeout=10.0,
                 )
     client_cfg = lua_dir / 'ClientAppSettings.json'
@@ -1077,9 +1118,10 @@ def relaunch_blox_fruits(
 
     ws = workspace_dir.rstrip('/')
     uname = cfg.get('username')
-    telem_file = f'{ws}/{telemetry_filename(uname)}' if (isinstance(uname, str) and uname.strip()) else f'{ws}/{TELEMETRY_JSON_NAME}'
+    telem_name = telemetry_filename(uname) if (isinstance(uname, str) and uname.strip()) else TELEMETRY_JSON_NAME
+    resolve_ws = shell_resolve_storage_var('_WS_DIR', ws)
     runner(
-        f'rm -rf /data/data/{shlex.quote(pkg)}/cache/ContentProvider_* {shlex.quote(telem_file)} 2>/dev/null || true',
+        f'{resolve_ws} rm -rf /data/data/{shlex.quote(pkg)}/cache/ContentProvider_* "$_WS_DIR"/{shlex.quote(telem_name)} 2>/dev/null || true',
         timeout=10.0,
     )
 

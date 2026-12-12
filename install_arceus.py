@@ -202,7 +202,11 @@ def download_file(
         raise
 
 
-def find_local_download_apk(search_dirs: Tuple[str, ...] = ('/sdcard/Download', '/storage/emulated/0/Download')) -> Optional[Path]:
+def find_local_download_apk(
+    search_dirs: Tuple[str, ...] = ('/sdcard/Download', '/storage/emulated/0/Download'),
+    *,
+    shell_fn: Optional[Callable[..., bytes]] = None,
+) -> Optional[Path]:
     found: List[Path] = []
     for d in search_dirs:
         p = Path(d)
@@ -214,16 +218,34 @@ def find_local_download_apk(search_dirs: Tuple[str, ...] = ('/sdcard/Download', 
                     found.append(item)
         except OSError:
             continue
-    if not found:
-        return None
-    found.sort(
-        key=lambda f: (
-            'arceus' in f.name.lower() or 'roblox' in f.name.lower() or 'noka' in f.name.lower(),
-            f.stat().st_mtime,
-        ),
-        reverse=True,
-    )
-    return found[0]
+    if found:
+        found.sort(
+            key=lambda f: (
+                'arceus' in f.name.lower() or 'roblox' in f.name.lower() or 'noka' in f.name.lower(),
+                f.stat().st_mtime,
+            ),
+            reverse=True,
+        )
+        return found[0]
+
+    # Fallback via root em /data/media/0/Download (no Android 12, Termux sem MANAGE_EXTERNAL_STORAGE pode ver /sdcard/Download vazio)
+    if shell_fn is not None or android_local.check_root_access():
+        runner = shell_fn or (lambda cmd, **kw: android_local.run_shell(cmd, as_root=True, timeout=kw.get('timeout', 10.0)))
+        try:
+            out = runner(
+                'ls -1t /data/media/0/Download/*.apk /data/media/0/Download/*.APK 2>/dev/null || true',
+                timeout=10.0,
+            ).decode('utf-8', errors='replace')
+            root_found = [Path(ln.strip()) for ln in out.splitlines() if ln.strip()]
+            if root_found:
+                root_found.sort(
+                    key=lambda f: ('arceus' in f.name.lower() or 'roblox' in f.name.lower() or 'noka' in f.name.lower()),
+                    reverse=True,
+                )
+                return root_found[0]
+        except Exception:
+            pass
+    return None
 
 
 def _list_all_packages(runner: Callable[..., bytes]) -> List[str]:
@@ -260,19 +282,22 @@ def install_apk_via_root(
     shell_fn: Optional[Callable[..., bytes]] = None,
     min_bytes: int = MIN_APK_BYTES,
 ) -> Dict[str, Any]:
-    ok, msg = is_valid_apk_file(apk_path, min_bytes=min_bytes)
-    if not ok:
-        raise ValueError(f'APK inválido: {msg}')
+    if apk_path.is_file():
+        ok, msg = is_valid_apk_file(apk_path, min_bytes=min_bytes)
+        if not ok:
+            raise ValueError(f'APK inválido: {msg}')
+    elif not str(apk_path).startswith(('/sdcard/', '/storage/emulated/0/', '/data/media/0/')):
+        raise ValueError(f'APK inválido: Arquivo não encontrado: {apk_path}')
 
     runner = shell_fn or (lambda cmd, **kw: android_local.run_shell(cmd, as_root=True, timeout=kw.get('timeout', 180.0)))
     before_all = set(_list_all_packages(runner))
     before_roblox = set(_filter_roblox_packages(list(before_all)))
 
     tmp_remote = f'/data/local/tmp/_vs_arceus_{os.getpid()}.apk'
-    q_src = shlex.quote(str(apk_path))
+    resolve_src = android_local.shell_resolve_storage_var('_APK_SRC', str(apk_path))
     q_dst = shlex.quote(tmp_remote)
     try:
-        runner(f'cp -f {q_src} {q_dst} && chmod 644 {q_dst}', timeout=60.0)
+        runner(f'{resolve_src} cp -f "$_APK_SRC" {q_dst} && chmod 644 {q_dst}', timeout=60.0)
         try:
             out = runner(f'pm install -r -g {q_dst} 2>&1', timeout=180.0).decode('utf-8', errors='replace').strip()
         except RuntimeError:
