@@ -267,7 +267,8 @@ def inject_cookie_into_package(
         runner(
             f'mkdir -p {shlex.quote(pkg_dir + "/shared_prefs")} '
             f'&& cp {shlex.quote(str(tmp_pf))} {shlex.quote(pf_path)} '
-            f'&& chown {q_owner} {shlex.quote(pf_path)} && chmod 660 {shlex.quote(pf_path)}'
+            f'&& chown {q_owner} {shlex.quote(pkg_dir + "/shared_prefs")} {shlex.quote(pf_path)} '
+            f'&& chmod 771 {shlex.quote(pkg_dir + "/shared_prefs")} && chmod 660 {shlex.quote(pf_path)}'
         )
 
     if cfg_path is not None and cfg_path.is_file():

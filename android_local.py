@@ -667,6 +667,11 @@ def _build_probe_shell(
         'else '
         f'eval "$(ps -A -o PID,RSS,ARGS 2>/dev/null|awk -v p={q_pkg} \'$3==p{{printf "PID=%s;RSS=%s",$1,$2;f=1;exit}}END{{if(!f)printf "PID=;RSS="}}\')";'
         'fi;'
+        'if [ -z "$PID" ]; then '
+        f'_MI=$(dumpsys meminfo -s {q_pkg} 2>/dev/null||true);'
+        'PID=$(printf \'%s\\n\' "$_MI"|awk \'/\\*\\* MEMINFO in pid [0-9]+ \\[/ {for(i=1;i<=NF;i++) if($i=="pid"){print $(i+1);exit}}\');'
+        'RSS=$(printf \'%s\\n\' "$_MI"|awk \'/TOTAL RSS:/ {for(i=1;i<=NF;i++) if($i=="RSS:"){print $(i+1);exit}}\');'
+        'fi;'
         'if [ -n "$PID" ]; then echo "PID=$PID";echo "RSS=$RSS";echo "PSTART=$(stat -c %Y "/proc/$PID" 2>/dev/null||echo 0)";'
         'else echo "PID=";echo "RSS=";echo "PSTART=";fi;'
         f'{resolve_dirs}'
@@ -931,6 +936,8 @@ def deploy_lua_assets(
         deployed.append('/data/local/tmp/ClientAppSettings.json')
         if roblox_package and valid_package(roblox_package):
             pkg_root = shlex.quote(f'/data/data/{roblox_package}')
+            files_root = shlex.quote(f'/data/data/{roblox_package}/files')
+            exe_root = shlex.quote(f'/data/data/{roblox_package}/files/exe')
             for sub in ('files/ClientSettings', 'files/exe/ClientSettings'):
                 target_dir = shlex.quote(f'/data/data/{roblox_package}/{sub}')
                 target_file = shlex.quote(f'/data/data/{roblox_package}/{sub}/ClientAppSettings.json')
@@ -938,8 +945,12 @@ def deploy_lua_assets(
                     f'if [ -d {pkg_root} ]; then '
                     f'OWNER=$(stat -c %u:%g {pkg_root} 2>/dev/null || echo ""); '
                     f'mkdir -p {target_dir} && cp -f {q_src} {target_file} && '
-                    f'chmod 755 {target_dir} && chmod 644 {target_file} && '
-                    f'if [ -n "$OWNER" ]; then chown -R "$OWNER" {target_dir}; fi; '
+                    f'chmod 755 {files_root} {target_dir} && '
+                    f'if [ -d {exe_root} ]; then chmod 755 {exe_root}; fi && '
+                    f'chmod 644 {target_file} && '
+                    f'if [ -n "$OWNER" ]; then chown "$OWNER" {files_root} 2>/dev/null || true; '
+                    f'if [ -d {exe_root} ]; then chown "$OWNER" {exe_root} 2>/dev/null || true; fi; '
+                    f'chown -R "$OWNER" {target_dir}; fi; '
                     f'fi',
                     timeout=10.0,
                 )

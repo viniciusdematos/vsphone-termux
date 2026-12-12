@@ -224,6 +224,12 @@ class OptimizeAndAndroidLocalTests(unittest.TestCase):
         pkgs = android_local.detect_installed_roblox_packages(shell_fn=lambda cmd, **_kw: out)
         self.assertEqual(pkgs, ['free.noka9', 'com.roblox.client', 'free.noka11'])
 
+    def test_probe_shell_includes_dumpsys_meminfo_fallback_and_root_storage(self) -> None:
+        script = android_local._build_probe_shell('free.noka9', '/sdcard/Arceus X/Autoexec', '/sdcard/Arceus X/Workspace')
+        self.assertIn('dumpsys meminfo -s', script)
+        self.assertIn('/data/media/0/Arceus X/Autoexec', script)
+        self.assertIn('/data/media/0/Arceus X/Workspace', script)
+
     def test_apply_optimizations_deploys_lua_and_debloats(self) -> None:
         cmds = []
 
