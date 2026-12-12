@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Painel VSPhone — Contas & Clones Blox Fruits</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --panel: #121a2a;
+      --panel-2: #182236;
+      --border: #24324d;
+      --text: #e6eefc;
+      --muted: #8ea1c2;
+      --accent: #3b82f6;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --myth: #f43f5e;
+      --stock: #8b5cf6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+    .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.danger { border-color: #7f1d1d; color: #fca5a5; }
+    button.sm { padding: 4px 8px; font-size: 12px; border-radius: 6px; }
+    main { padding: 16px 20px 40px; max-width: 1600px; margin: 0 auto; }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .card .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .card .v { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    .inbox-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      font-size: 12px;
+    }
+    .inbox-bar code {
+      background: #0d1422;
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: #93c5fd;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    input, select, textarea {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tab { padding: 6px 10px; border-radius: 999px; font-size: 12px; }
+    .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .table-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; min-width: 1020px; }
+    th, td {
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      background: #0f1625;
+      position: sticky;
+      top: 0;
+    }
+    tr:hover td { background: rgba(59, 130, 246, 0.05); }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .st-estoque { background: rgba(139, 92, 246, 0.2); color: #c4b5fd; }
+    .st-upando { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
+    .st-pronta { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    .st-anunciada { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .st-vendida { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+    .pill {
+      display: inline-block;
+      padding: 2px 6px;
+      margin: 2px 4px 2px 0;
+      border-radius: 6px;
+      font-size: 11px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+    .pill.myth { border-color: rgba(244, 63, 94, 0.5); color: #fda4af; background: rgba(244, 63, 94, 0.12); }
+    .pill.leg { border-color: rgba(245, 158, 11, 0.45); color: #fde68a; background: rgba(245, 158, 11, 0.1); }
+    .muted { color: var(--muted); font-size: 12px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.7);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 640px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    .modal h2 { margin: 0 0 12px; font-size: 16px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+    .field label { font-size: 12px; color: var(--muted); }
+    .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      background: #1e293b;
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+      z-index: 80;
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Painel VSPhone — Contas &amp; Clones</h1>
+      <div class="sub">Servidor independente (porta 8788) · Telemetria Termux via Tailscale + Inbox automática de .txt</div>
+    </div>
+    <div class="actions">
+      <button onclick="scanInbox()">Escanear pasta .txt</button>
+      <button onclick="openImportModal()">Importar Lote</button>
+      <button class="primary" onclick="openAccountModal()">+ Nova Conta</button>
+      <button onclick="refreshAll()">Atualizar</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="cards" id="statsCards"></div>
+
+    <div class="inbox-bar">
+      <div>
+        <strong>Pasta automática de clones:</strong>
+        <code id="inboxPath">carregando...</code>
+        <span class="muted" id="inboxRecent"></span>
+      </div>
+      <div class="muted">Jogue arquivos <code>.txt</code> com <code>user:pass:cookie</code> lá dentro — após importar, vão para <code>importados/</code>.</div>
+    </div>
+
+    <div class="toolbar">
+      <div class="tabs" id="statusTabs"></div>
+      <input id="searchInput" type="search" placeholder="Buscar username, VM, fruta, item, raça..." style="min-width:260px;flex:1" oninput="debouncedLoad()" />
+      <label class="muted" style="display:flex;align-items:center;gap:6px;cursor:pointer">
+        <input id="mythOnly" type="checkbox" onchange="loadAccounts()" /> Só com Míticas
+      </label>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Conta / VM</th>
+            <th>Status</th>
+            <th>Level / Sea</th>
+            <th>Raça &amp; Estilo</th>
+            <th>Fruta / Recursos</th>
+            <th>Míticas &amp; Lendárias</th>
+            <th>Credenciais</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="accountsBody">
+          <tr><td colspan="8" class="muted">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+  <!-- Modal Importar Lote -->
+  <div class="modal-bg" id="importModal">
+    <div class="modal">
+      <h2>Importar Lote (user:pass:cookie)</h2>
+      <div class="field">
+        <label>Status inicial para contas novas</label>
+        <select id="importStatus">
+          <option value="estoque" selected>estoque (disponível para vsphone login --from-panel)</option>
+          <option value="upando">upando</option>
+          <option value="pronta">pronta</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Cole as linhas (suporta user:pass:cookie, user:pass:email:email_pass:cookie ou JSON)</label>
+        <textarea id="importText" rows="10" class="mono" placeholder="Usuario1:Senha123:_|WARNING:-DO-NOT-SHARE-THIS.--..."></textarea>
+      </div>
+      <div class="modal-foot">
+        <button onclick="closeModal('importModal')">Cancelar</button>
+        <button class="primary" onclick="submitImport()">Importar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Criar/Editar Conta -->
+  <div class="modal-bg" id="accountModal">
+    <div class="modal">
+      <h2 id="accModalTitle">Nova Conta</h2>
+      <input type="hidden" id="accId" />
+      <div class="grid-2">
+        <div class="field"><label>Username *</label><input id="accUser" /></div>
+        <div class="field"><label>Senha</label><input id="accPass" /></div>
+        <div class="field"><label>Status</label>
+          <select id="accStatus">
+            <option value="estoque">estoque</option>
+            <option value="upando">upando</option>
+            <option value="pronta">pronta</option>
+            <option value="anunciada">anunciada</option>
+            <option value="vendida">vendida</option>
+          </select>
+        </div>
+        <div class="field"><label>VM Label</label><input id="accVm" placeholder="VSPHONE_01" /></div>
+        <div class="field"><label>E-mail (opcional)</label><input id="accEmail" /></div>
+        <div class="field"><label>Senha E-mail (opcional)</label><input id="accEmailPass" /></div>
+      </div>
+      <div class="field"><label>Cookie .ROBLOSECURITY</label><textarea id="accCookie" rows="3" class="mono"></textarea></div>
+      <div class="field"><label>Notas</label><textarea id="accNotes" rows="2"></textarea></div>
+      <div class="modal-foot">
+        <button onclick="closeModal('accountModal')">Cancelar</button>
+        <button class="primary" onclick="saveAccount()">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const STATUS_LIST = ['', 'estoque', 'upando', 'pronta', 'anunciada', 'vendida'];
+    const STATUS_LABEL = { '': 'Todos', estoque: 'Estoque', upando: 'Upando', pronta: 'Pronta', anunciada: 'Anunciada', vendida: 'Vendida' };
+    let activeStatus = '';
+    let accountsCache = [];
+    let searchTimer = null;
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+    function fmtInt(n) {
+      if (n === null || n === undefined || n === '') return '-';
+      return Number(n).toLocaleString('pt-BR');
+    }
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+        ...opts,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+    function renderTabs(stats) {
+      const by = (stats && stats.by_status) || {};
+      const html = STATUS_LIST.map(st => {
+        const cnt = st ? (by[st] || 0) : (stats ? stats.total : 0);
+        const cls = st === activeStatus ? 'tab active' : 'tab';
+        return `<button class="${cls}" onclick="setStatus('${st}')">${STATUS_LABEL[st]} (${cnt})</button>`;
+      }).join('');
+      document.getElementById('statusTabs').innerHTML = html;
+    }
+    function renderStats(stats) {
+      const by = stats.by_status || {};
+      const cards = [
+        ['Total de Contas', stats.total || 0],
+        ['Estoque (Livres)', by.estoque || 0],
+        ['Upando', by.upando || 0],
+        ['Prontas', by.pronta || 0],
+        ['Com Míticas', stats.with_mythical || 0],
+        ['Maior Level', stats.max_level || '-'],
+      ];
+      document.getElementById('statsCards').innerHTML = cards.map(([k, v]) =>
+        `<div class="card"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`
+      ).join('');
+    }
+    function renderInbox(inbox) {
+      if (!inbox) return;
+      document.getElementById('inboxPath').textContent = inbox.watch_dir || 'panel/importar_clones';
+      const rec = inbox.recent || [];
+      const pending = (inbox.pending_files || []).length;
+      if (rec.length > 0) {
+        const last = rec[0];
+        document.getElementById('inboxRecent').textContent =
+          ` · Último: ${last.file} (+${last.created} novas, ${last.updated} atualizadas)` +
+          (pending ? ` · ${pending} pendente(s)` : '');
+      } else {
+        document.getElementById('inboxRecent').textContent = pending ? ` · ${pending} pendente(s)` : ' · Nenhum .txt importado ainda';
+      }
+    }
+    function formatItems(mapObj, cls) {
+      const entries = Object.entries(mapObj || {});
+      if (!entries.length) return '';
+      return entries.map(([name, info]) => {
+        const cnt = info && info.count > 1 ? ` x${info.count}` : '';
+        const m = info && info.mastery ? ` (${info.mastery})` : '';
+        return `<span class="pill ${cls}">${esc(name)}${cnt}${m}</span>`;
+      }).join('');
+    }
+    function renderTable(accounts) {
+      accountsCache = accounts;
+      const tbody = document.getElementById('accountsBody');
+      if (!accounts.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="muted">Nenhuma conta encontrada.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = accounts.map(a => {
+        const mythHtml = formatItems(a.mythical_fruits, 'myth') + formatItems(a.mythical_items, 'myth');
+        const legHtml = formatItems(a.legendary_items, 'leg');
+        const syncTxt = a.last_sync_at ? `Sync: ${a.last_sync_at.slice(11, 19)}` : 'Sem sync';
+        const credInfo = [
+          a.has_password ? 'Senha ✓' : 'Senha ✗',
+          a.has_cookies ? 'Cookie ✓' : 'Cookie ✗',
+          a.has_email ? 'Email ✓' : '',
+        ].filter(Boolean).join(' · ');
+        return `<tr>
+          <td>
+            <strong>${esc(a.username)}</strong>
+            <div class="muted">${esc(a.vm_label || 'Sem VM')} · ${esc(a.watchdog_state || '-')}</div>
+            <div class="muted">${esc(syncTxt)}</div>
+          </td>
+          <td><span class="badge st-${esc(a.status)}">${esc(a.status)}</span></td>
+          <td>
+            <strong>Lv ${esc(a.level ?? '-')}</strong>
+            <div class="muted">${esc(a.sea || '-')}</div>
+          </td>
+          <td>
+            <div>${esc(a.race_display || a.race || '-')}</div>
+            <div class="muted">${esc(a.fighting_style || '-')}${a.fighting_style_mastery ? ' (' + a.fighting_style_mastery + ')' : ''}</div>
+          </td>
+          <td>
+            <div>${esc(a.devil_fruit || '-')}</div>
+            <div class="muted">Beli: ${fmtInt(a.beli)} · Frags: ${fmtInt(a.fragments)}</div>
+          </td>
+          <td>${mythHtml || legHtml ? mythHtml + legHtml : '<span class="muted">-</span>'}</td>
+          <td>
+            <div class="muted">${esc(credInfo)}</div>
+            <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
+              <button class="sm" onclick="copyCombo(${a.id})">Copiar U:P:C</button>
+              <button class="sm" onclick="copyCookie(${a.id})">Cookie</button>
+            </div>
+          </td>
+          <td>
+            <div style="display:flex;gap:4px;flex-wrap:wrap">
+              <button class="sm" onclick="openAccountModal(${a.id})">Editar</button>
+              <button class="sm danger" onclick="deleteAccount(${a.id}, '${esc(a.username)}')">Apagar</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join('');
+    }
+    function setStatus(st) { activeStatus = st; loadAccounts(); }
+    function debouncedLoad() { clearTimeout(searchTimer); searchTimer = setTimeout(loadAccounts, 200); }
+    async function loadAccounts() {
+      const q = document.getElementById('searchInput').value.trim();
+      const myth = document.getElementById('mythOnly').checked ? '1' : '';
+      const params = new URLSearchParams();
+      if (activeStatus) params.set('status', activeStatus);
+      if (q) params.set('q', q);
+      if (myth) params.set('mythical', '1');
+      const data = await api('/api/accounts?' + params.toString());
+      renderStats(data.stats);
+      renderTabs(data.stats);
+      renderTable(data.accounts);
+    }
+    async function loadInbox() {
+      const data = await api('/api/inbox/status');
+      renderInbox(data.inbox);
+    }
+    async function refreshAll() {
+      try { await Promise.all([loadAccounts(), loadInbox()]); } catch (e) { toast('Erro: ' + e.message); }
+    }
+    async function scanInbox() {
+      try {
+        const res = await api('/api/inbox/scan', { method: 'POST', body: '{}' });
+        renderInbox(res.inbox);
+        await loadAccounts();
+        const n = (res.results || []).length;
+        toast(n ? `${n} arquivo(s) .txt importado(s) e movido(s) para importados/` : 'Nenhum arquivo .txt pendente na pasta.');
+      } catch (e) { toast('Erro ao escanear: ' + e.message); }
+    }
+    async function copyText(txt, label) {
+      if (!txt) { toast(label + ' vazio.'); return; }
+      await navigator.clipboard.writeText(txt);
+      toast(label + ' copiado!');
+    }
+    function copyCombo(id) {
+      const a = accountsCache.find(x => x.id === id);
+      if (!a) return;
+      const parts = [a.username, a.password || '', a.cookies || ''].filter((v, i) => i < 2 || v);
+      copyText(parts.join(':'), 'user:pass:cookie');
+    }
+    function copyCookie(id) {
+      const a = accountsCache.find(x => x.id === id);
+      if (!a) return;
+      copyText(a.cookies || '', 'Cookie');
+    }
+    function openImportModal() {
+      document.getElementById('importText').value = '';
+      document.getElementById('importModal').classList.add('open');
+    }
+    function openAccountModal(id = null) {
+      const a = id ? accountsCache.find(x => x.id === id) : null;
+      document.getElementById('accModalTitle').textContent = a ? `Editar ${a.username}` : 'Nova Conta';
+      document.getElementById('accId').value = a ? a.id : '';
+      document.getElementById('accUser').value = a ? a.username : '';
+      document.getElementById('accPass').value = a ? (a.password || '') : '';
+      document.getElementById('accStatus').value = a ? a.status : 'estoque';
+      document.getElementById('accVm').value = a ? (a.vm_label || '') : '';
+      document.getElementById('accEmail').value = a ? (a.email || '') : '';
+      document.getElementById('accEmailPass').value = a ? (a.email_password || '') : '';
+      document.getElementById('accCookie').value = a ? (a.cookies || '') : '';
+      document.getElementById('accNotes').value = a ? (a.notes || '') : '';
+      document.getElementById('accountModal').classList.add('open');
+    }
+    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+    async function submitImport() {
+      const text = document.getElementById('importText').value;
+      const default_status = document.getElementById('importStatus').value;
+      if (!text.trim()) { toast('Cole pelo menos uma linha.'); return; }
+      try {
+        const res = await api('/api/import', { method: 'POST', body: JSON.stringify({ text, default_status }) });
+        closeModal('importModal');
+        await loadAccounts();
+        toast(`Importado: +${res.created} novas, ${res.updated} atualizadas, ${(res.errors || []).length} erros.`);
+      } catch (e) { toast('Erro: ' + e.message); }
+    }
+    async function saveAccount() {
+      const id = document.getElementById('accId').value;
+      const payload = {
+        username: document.getElementById('accUser').value.trim(),
+        password: document.getElementById('accPass').value,
+        status: document.getElementById('accStatus').value,
+        vm_label: document.getElementById('accVm').value.trim(),
+        email: document.getElementById('accEmail').value.trim(),
+        email_password: document.getElementById('accEmailPass').value,
+        cookies: document.getElementById('accCookie').value.trim(),
+        notes: document.getElementById('accNotes').value.trim(),
+      };
+      try {
+        if (id) await api(`/api/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+        else await api('/api/accounts', { method: 'POST', body: JSON.stringify(payload) });
+        closeModal('accountModal');
+        await loadAccounts();
+        toast('Conta salva!');
+      } catch (e) { toast('Erro: ' + e.message); }
+    }
+    async function deleteAccount(id, uname) {
+      if (!confirm(`Apagar a conta "${uname}" do painel?`)) return;
+      try {
+        await api(`/api/accounts/${id}`, { method: 'DELETE' });
+        await loadAccounts();
+        toast(`Conta ${uname} removida.`);
+      } catch (e) { toast('Erro: ' + e.message); }
+    }
+    refreshAll();
+    setInterval(refreshAll, 10000);
+  </script>
+</body>
+</html>

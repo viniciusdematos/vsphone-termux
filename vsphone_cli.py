@@ -93,15 +93,15 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
     print('\n=== Setup completo da VM VSPhone (Termux) ===')
 
-    # 1. Identidade da VM, painel Mac (porta 8787) e Discord Webhook
+    # 1. Identidade da VM, painel VSPhone no Mac (porta 8788) e Discord Webhook
     ps = cfg.setdefault('panel_sync', {})
     cur_vm = str(ps.get('vm_label') or 'VSPHONE_01')
-    cur_url = str(ps.get('url') or 'http://100.124.105.40:8787/api/telemetry/sync')
+    cur_url = str(ps.get('url') or 'http://100.124.105.40:8788/api/telemetry/sync')
 
     vm_label = input(f'Label desta VM no painel [{cur_vm}]: ').strip() or cur_vm
     ps['vm_label'] = vm_label
 
-    panel_url = input(f'URL do painel no Mac via Tailscale [{cur_url}] (digite "off" para desativar): ').strip()
+    panel_url = input(f'URL do Painel VSPhone no Mac via Tailscale [{cur_url}] (digite "off" para desativar): ').strip()
     if panel_url.lower() == 'off':
         ps['enabled'] = False
         cfg.setdefault('challenge', {})['use_mac'] = False
@@ -166,17 +166,32 @@ def cmd_setup(args: argparse.Namespace) -> int:
     pkg = str(acc.get('roblox_package') or android_local.DEFAULT_ROBLOX_PACKAGE)
     print(f'[setup] Pacote configurado para esta VM: {pkg}')
 
-    # 3. Login com cookie .ROBLOSECURITY
-    if _ask_yes_no(f'\nFazer login com cookie .ROBLOSECURITY no pacote {pkg} agora?', default=True):
-        raw_cookie = getpass.getpass('Cole o cookie .ROBLOSECURITY (entrada oculta) e aperte Enter: ').strip()
-        if raw_cookie:
-            try:
+    # 3. Login com cookie .ROBLOSECURITY (puxando do Painel VSPhone ou colando manualmente)
+    print(f'\n[setup] Login da conta no pacote {pkg}:')
+    print('  [1] Puxar próximo clone livre do Painel VSPhone (via Tailscale)')
+    print('  [2] Puxar um username específico do Painel VSPhone')
+    print('  [3] Colar cookie .ROBLOSECURITY manualmente')
+    print('  [4] Pular por enquanto')
+    login_opt = input('Escolha [1/2/3/4] (padrão 1): ').strip() or '1'
+    try:
+        if login_opt == '1':
+            pulled = login_cookie.pull_cookie_using_config(cfg_path)
+            print(f'[setup] Conta alocada do painel: {pulled["username"]}')
+            login_cookie.inject_cookie_into_package(pkg, str(pulled['cookies']), cfg_path=cfg_path)
+        elif login_opt == '2':
+            wanted = input('Username exato cadastrado no painel: ').strip()
+            if wanted:
+                pulled = login_cookie.pull_cookie_using_config(cfg_path, username=wanted)
+                login_cookie.inject_cookie_into_package(pkg, str(pulled['cookies']), cfg_path=cfg_path)
+        elif login_opt == '3':
+            raw_cookie = getpass.getpass('Cole o cookie .ROBLOSECURITY (entrada oculta) e aperte Enter: ').strip()
+            if raw_cookie:
                 login_cookie.inject_cookie_into_package(pkg, raw_cookie, cfg_path=cfg_path)
-            except Exception as err:
-                print(f'[setup] Falha no login por cookie: {err}', file=sys.stderr)
-                print('[setup] Você pode tentar novamente com: vsphone login')
-        else:
-            print('[setup] Cookie vazio; pulando login.')
+            else:
+                print('[setup] Cookie vazio; pulando login.')
+    except Exception as err:
+        print(f'[setup] Falha no login por cookie: {err}', file=sys.stderr)
+        print('[setup] Você pode tentar novamente com: vsphone login --from-panel  ou  vsphone login')
 
     # 4. Key do Banana Hub + script padrão
     existing_key = banana_config.read_installed_key()
@@ -202,11 +217,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
     print('\n=== Setup finalizado! ===')
     print('Comandos úteis:')
-    print('  vsphone doctor         # checa root, Arceus, Autoexec, RAM e conexão com o Mac')
-    print('  vsphone start          # inicia o watchdog em background')
-    print('  vsphone logs -f        # acompanha o log ao vivo')
-    print('  vsphone login          # trocar conta por cookie')
-    print('  vsphone set-key        # trocar key do Banana Hub')
+    print('  vsphone doctor                 # checa root, Arceus, Autoexec, RAM e conexão com o Mac')
+    print('  vsphone start                  # inicia o watchdog em background')
+    print('  vsphone logs -f                # acompanha o log ao vivo')
+    print('  vsphone login --from-panel     # puxar próximo clone livre do painel do Mac')
+    print('  vsphone login                  # colar cookie manualmente')
+    print('  vsphone set-key                # trocar key do Banana Hub')
 
     if _ask_yes_no('\nDeseja iniciar o watchdog em background agora?', default=True):
         return cmd_start(argparse.Namespace(config=cfg_path, foreground=False, verbose=True))
@@ -352,11 +368,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                     headers={'X-Sync-Token': token, 'Accept': 'application/json'},
                 )
                 with urllib.request.urlopen(req, timeout=8.0) as resp:
-                    check('Painel Mac (8787)', resp.status == 200, f'{base_url} (HTTP {resp.status})')
+                    check('Painel VSPhone (Mac)', resp.status == 200, f'{base_url} (HTTP {resp.status})')
             except Exception as err:
-                check('Painel Mac (8787)', False, f'{base_url} inacessível ({err})')
+                check('Painel VSPhone (Mac)', False, f'{base_url} inacessível ({err})')
         else:
-            check('Painel Mac (8787)', False, 'token ausente em data/sync_token.txt')
+            check('Painel VSPhone (Mac)', False, 'token ausente em data/sync_token.txt')
 
     return 0 if ok_all else 1
 

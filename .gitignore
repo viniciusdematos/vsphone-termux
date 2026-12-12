@@ -1,5 +1,7 @@
-# Arquivos locais por VM (nunca commitar tokens, cookies, logs ou APKs)
+# Arquivos locais por VM e dados sensíveis do painel (nunca commitar tokens, cookies, DB, clones .txt ou APKs)
 data/
+panel/data/
+panel/importar_clones/
 monitor_termux.json
 *.apk
 *.apks

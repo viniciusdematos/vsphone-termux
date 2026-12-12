@@ -788,3 +788,28 @@ def request_mac_handoff(
         'error_code': 'mac_poll_timeout',
         'error': f'Timeout aguardando Roblox do Mac ({timeout_seconds:.0f}s)',
     }
+
+
+def pull_cookie_from_panel(
+    base_url: str,
+    token: str,
+    *,
+    vm_label: str,
+    username: str = '',
+    timeout_seconds: float = 15.0,
+) -> Dict[str, Any]:
+    """Solicita ao Painel VSPhone uma conta livre do estoque (ou username específico) com cookie."""
+    clean_base = (base_url or '').strip().rstrip('/')
+    if not clean_base or not token:
+        raise ValueError('URL ou token do painel ausente (configure em monitor_termux.json / data/sync_token.txt).')
+    url = f'{clean_base}/api/accounts/pull-cookie'
+    payload: Dict[str, Any] = {'vm_label': (vm_label or 'VSPHONE').strip()}
+    if username and username.strip():
+        payload['username'] = username.strip()
+    code, body = _http_json(url, token=token, method='POST', payload=payload, timeout=timeout_seconds)
+    if code >= 400 or not body.get('ok'):
+        raise RuntimeError(str(body.get('error') or f'Erro HTTP {code} ao puxar conta do painel'))
+    acc = body.get('account') or {}
+    if not acc.get('cookies'):
+        raise RuntimeError('Painel retornou conta sem cookie .ROBLOSECURITY.')
+    return acc

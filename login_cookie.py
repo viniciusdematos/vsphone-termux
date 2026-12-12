@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional
 import xml.etree.ElementTree as ET
 
 import android_local
+import panel_sync
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / 'monitor_termux.json'
 
@@ -310,10 +311,30 @@ def resolve_target_package(explicit_pkg: Optional[str], cfg_path: Path) -> str:
     return android_local.DEFAULT_ROBLOX_PACKAGE
 
 
+def pull_cookie_using_config(
+    cfg_path: Path,
+    *,
+    username: str = '',
+) -> Dict[str, Any]:
+    if not cfg_path.is_file():
+        raise ValueError(f'Configuração ausente: {cfg_path}. Rode "vsphone setup" primeiro.')
+    cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
+    ps = cfg.get('panel_sync') or {}
+    base_url = panel_sync.derive_mac_base_url(str(ps.get('url') or ''))
+    token_file = Path(str(ps.get('token_file') or 'data/sync_token.txt'))
+    if not token_file.is_absolute():
+        token_file = cfg_path.resolve().parent / token_file
+    token = token_file.read_text(encoding='utf-8', errors='replace').strip() if token_file.is_file() else ''
+    vm_label = str(ps.get('vm_label') or 'VSPHONE').strip()
+    return panel_sync.pull_cookie_from_panel(base_url, token, vm_label=vm_label, username=username)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description='Injeta cookie .ROBLOSECURITY no Arceus X/Roblox na VM VSPhone.')
     p.add_argument('package', nargs='?', default=None, help='Pacote alvo (opcional; detecta automaticamente)')
     p.add_argument('--config', type=Path, default=DEFAULT_CONFIG_PATH, help='Caminho para monitor_termux.json')
+    p.add_argument('--from-panel', action='store_true', help='Puxa o próximo clone livre (ou --username) direto do Painel VSPhone via Tailscale')
+    p.add_argument('--username', default='', help='Usado com --from-panel para puxar uma conta específica')
     p.add_argument('--cookie-file', type=Path, default=None, help='Lê o cookie de um arquivo local em vez do prompt')
     p.add_argument('--stdin', action='store_true', help='Lê o cookie via stdin (útil para pipe)')
     p.add_argument('--echo', action='store_true', help='Exibe o cookie ao colar no terminal (padrão: oculto)')
@@ -329,16 +350,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     pkg = resolve_target_package(args.package, args.config)
     print(f'[login] Pacote alvo: {pkg}')
 
-    if args.cookie_file is not None:
-        raw_cookie = args.cookie_file.read_text(encoding='utf-8', errors='replace').strip()
-    elif args.stdin:
-        raw_cookie = sys.stdin.read().strip()
-    elif args.echo:
-        raw_cookie = input('Cole o cookie .ROBLOSECURITY e aperte Enter: ').strip()
-    else:
-        raw_cookie = getpass.getpass('Cole o cookie .ROBLOSECURITY (entrada oculta) e aperte Enter: ').strip()
-
     try:
+        if args.from_panel:
+            acc = pull_cookie_using_config(args.config, username=args.username)
+            print(f'[login] Conta recebida do Painel VSPhone: {acc["username"]} (VM={acc.get("vm_label")})')
+            raw_cookie = str(acc['cookies'])
+        elif args.cookie_file is not None:
+            raw_cookie = args.cookie_file.read_text(encoding='utf-8', errors='replace').strip()
+        elif args.stdin:
+            raw_cookie = sys.stdin.read().strip()
+        elif args.echo:
+            raw_cookie = input('Cole o cookie .ROBLOSECURITY e aperte Enter: ').strip()
+        else:
+            raw_cookie = getpass.getpass('Cole o cookie .ROBLOSECURITY (entrada oculta) e aperte Enter: ').strip()
+
         inject_cookie_into_package(pkg, raw_cookie, cfg_path=args.config)
         return 0
     except Exception as err:
