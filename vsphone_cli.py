@@ -460,20 +460,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser('setup', help='Wizard completo para configurar uma VM nova do zero')
 
-    p_arceus = sub.add_parser('install-arceus', help='Baixa e instala o Arceus X (Gofile / URL / APK local)')
-    p_arceus.add_argument('rest', nargs=argparse.REMAINDER)
-
-    p_login = sub.add_parser('login', help='Injeta cookie .ROBLOSECURITY no Arceus X')
-    p_login.add_argument('rest', nargs=argparse.REMAINDER)
-
-    p_key = sub.add_parser('set-key', help='Configura a key do Banana Hub no script padrão')
-    p_key.add_argument('rest', nargs=argparse.REMAINDER)
+    sub.add_parser('install-arceus', help='Baixa e instala o Arceus X (Gofile / URL / APK local)', add_help=False)
+    sub.add_parser('login', help='Injeta cookie .ROBLOSECURITY no Arceus X', add_help=False)
+    sub.add_parser('set-key', help='Configura a key do Banana Hub no script padrão', add_help=False)
 
     p_purl = sub.add_parser('set-panel-url', help='Atualiza a URL do Painel VSPhone (túnel trycloudflare ou Tailscale)')
     p_purl.add_argument('url', nargs='?', default='', help='URL do túnel (ex: https://xxx.trycloudflare.com) ou "off"')
 
-    p_opt = sub.add_parser('optimize', help='Aplica (ou restaura) o pacote completo de otimização de RAM')
-    p_opt.add_argument('rest', nargs=argparse.REMAINDER)
+    sub.add_parser('optimize', help='Aplica (ou restaura) o pacote completo de otimização de RAM', add_help=False)
 
     p_start = sub.add_parser('start', help='Inicia o watchdog (background por padrão)')
     p_start.add_argument('--foreground', '-f', action='store_true', help='Roda ao vivo no terminal')
@@ -493,19 +487,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args, extra = parser.parse_known_args(argv)
+    if args.command == 'install-arceus':
+        return install_arceus.main(['--config', str(args.config), *extra])
+    if args.command == 'login':
+        return login_cookie.main(['--config', str(args.config), *extra])
+    if args.command == 'set-key':
+        return banana_config.main(list(extra))
+    if args.command == 'optimize':
+        return optimize_local.main(list(extra))
+    if extra:
+        parser.error(f'unrecognized arguments: {" ".join(extra)}')
     if args.command == 'setup':
         return cmd_setup(args)
-    if args.command == 'install-arceus':
-        return install_arceus.main(['--config', str(args.config), *args.rest])
-    if args.command == 'login':
-        return login_cookie.main(['--config', str(args.config), *args.rest])
-    if args.command == 'set-key':
-        return banana_config.main(list(args.rest))
     if args.command == 'set-panel-url':
         return cmd_set_panel_url(args)
-    if args.command == 'optimize':
-        return optimize_local.main(list(args.rest))
     if args.command == 'start':
         return cmd_start(argparse.Namespace(config=args.config, foreground=args.foreground, verbose=not args.quiet))
     if args.command == 'stop':

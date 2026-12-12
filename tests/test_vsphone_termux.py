@@ -386,6 +386,16 @@ class WatchdogAndPanelSyncTests(unittest.TestCase):
             self.assertEqual(cfg['panel_sync']['url'], 'https://meu-tunel.trycloudflare.com/api/telemetry/sync')
             self.assertTrue(cfg['challenge']['use_mac'])
 
+    def test_vsphone_cli_passthrough_subcommand_flags(self) -> None:
+        with mock.patch.object(vsphone_cli.login_cookie, 'main', return_value=0) as m_login:
+            rc = vsphone_cli.main(['--config', '/tmp/c.json', 'login', '--from-panel', '--username', 'Shodank7752'])
+            self.assertEqual(rc, 0)
+            m_login.assert_called_once_with(['--config', '/tmp/c.json', '--from-panel', '--username', 'Shodank7752'])
+        with mock.patch.object(vsphone_cli.banana_config, 'main', return_value=0) as m_key:
+            rc = vsphone_cli.main(['set-key', '--show'])
+            self.assertEqual(rc, 0)
+            m_key.assert_called_once_with(['--show'])
+
 
 if __name__ == '__main__':
     unittest.main()

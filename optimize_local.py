@@ -132,6 +132,12 @@ def apply_optimizations(
         roblox_package=pkg,
         shell_fn=runner,
     )
+    if pkg and android_local.valid_package(pkg) and sdk_int >= 30:
+        _run_text(
+            runner,
+            f'appops set {shlex.quote(pkg)} MANAGE_EXTERNAL_STORAGE allow >/dev/null 2>&1 || true',
+            timeout=10.0,
+        )
 
     # 2. Desativa componentes :personaIsolate e :isolate no pacote Roblox (sem matar se já desativados)
     disabled_components: List[str] = []
