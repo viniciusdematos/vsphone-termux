@@ -1,0 +1,309 @@
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import android_local
+import banana_config
+import discord_webhook
+import install_arceus
+import login_cookie
+import optimize_local
+import panel_sync
+import vsphone_cli
+import watchdog_termux
+
+
+class BananaConfigTests(unittest.TestCase):
+    def test_render_exact_default_script(self) -> None:
+        rendered = banana_config.render_banana_script('KEY-123-ABC')
+        self.assertIn('repeat wait() until game:IsLoaded() and game.Players.LocalPlayer', rendered)
+        self.assertIn('getgenv().Key = "KEY-123-ABC"', rendered)
+        self.assertIn('getgenv().__BANANA_SCRIPT_ROUTE = "kaigod"', rendered)
+        self.assertIn('Team = "Pirates"', rendered)
+        self.assertIn('FpsCap = 25,', rendered)
+        self.assertIn('BlackScreen = false,', rendered)
+        self.assertIn('return loadstring(game:HttpGet("https://banana-hub.xyz/loader/banana.lua"))()', rendered)
+        self.assertEqual(banana_config.extract_key_from_script(rendered), 'KEY-123-ABC')
+
+    def test_rejects_empty_and_multiline_keys(self) -> None:
+        with self.assertRaises(ValueError):
+            banana_config.render_banana_script('   ')
+        with self.assertRaises(ValueError):
+            banana_config.render_banana_script('line1\nline2')
+
+    def test_escapes_lua_quotes_and_masks_key(self) -> None:
+        rendered = banana_config.render_banana_script('abc"def\\ghi')
+        self.assertIn('getgenv().Key = "abc\\"def\\\\ghi"', rendered)
+        self.assertEqual(banana_config.mask_key('ABCDEF123456'), 'ABC...456 (len=12)')
+
+    def test_install_banana_script_writes_via_runner(self) -> None:
+        written = {}
+
+        def fake_runner(cmd: str, **_kw) -> bytes:
+            # Extrai o arquivo temporário criado antes que o finally apague
+            for tok in cmd.split():
+                clean = tok.strip("'\"")
+                if clean.endswith('.txt') and Path(clean).is_file():
+                    written['content'] = Path(clean).read_text(encoding='utf-8')
+            written['cmd'] = cmd
+            return b''
+
+        dst = banana_config.install_banana_script('MY-KEY-99', shell_fn=fake_runner)
+        self.assertEqual(dst, banana_config.DEFAULT_SCRIPT_PATH)
+        self.assertIn('getgenv().Key = "MY-KEY-99"', written['content'])
+        self.assertIn('/sdcard/Arceus X/Autoexec/text.txt', written['cmd'])
+
+
+class InstallArceusTests(unittest.TestCase):
+    def test_extract_gofile_id(self) -> None:
+        self.assertEqual(install_arceus.extract_gofile_content_id('https://gofile.io/d/G4ADIkEC'), 'G4ADIkEC')
+        self.assertIsNone(install_arceus.extract_gofile_content_id('https://example.com/app.apk'))
+
+    def test_resolve_gofile_apk_picks_best_apk(self) -> None:
+        def fake_req(url: str, *, method: str = 'GET', headers=None, timeout: float = 20.0):
+            if url == install_arceus.GOFILE_ACCOUNTS_API and method == 'POST':
+                return {'status': 'ok', 'data': {'token': 'guest-tok-1'}}
+            self.assertIn('G4ADIkEC', url)
+            self.assertEqual(headers['Authorization'], 'Bearer guest-tok-1')
+            return {
+                'status': 'ok',
+                'data': {
+                    'children': {
+                        '1': {'type': 'file', 'name': 'readme.txt', 'link': 'https://dl/readme.txt', 'size': 100},
+                        '2': {'type': 'file', 'name': 'ArceusX_NEO.apk', 'link': 'https://dl/ArceusX_NEO.apk', 'size': 90_000_000},
+                    }
+                },
+            }
+
+        dl_url, fname, tok = install_arceus.resolve_gofile_apk('https://gofile.io/d/G4ADIkEC', request_fn=fake_req)
+        self.assertEqual(dl_url, 'https://dl/ArceusX_NEO.apk')
+        self.assertEqual(fname, 'ArceusX_NEO.apk')
+        self.assertEqual(tok, 'guest-tok-1')
+
+    def test_apk_validation_and_root_install(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            bad = Path(td) / 'bad.apk'
+            bad.write_bytes(b'HTML NOT A ZIP' * 20)
+            ok_bad, _ = install_arceus.is_valid_apk_file(bad, min_bytes=10)
+            self.assertFalse(ok_bad)
+
+            good = Path(td) / 'arceus.apk'
+            good.write_bytes(b'PK\x03\x04' + b'\x00' * 128)
+            ok_good, _ = install_arceus.is_valid_apk_file(good, min_bytes=64)
+            self.assertTrue(ok_good)
+
+            calls = []
+            pm_list_calls = [0]
+
+            def fake_runner(cmd: str, **_kw) -> bytes:
+                calls.append(cmd)
+                if cmd.startswith('pm list packages'):
+                    pm_list_calls[0] += 1
+                    if pm_list_calls[0] == 1:
+                        return b'package:com.termux\n'
+                    return b'package:com.termux\npackage:free.noka9\n'
+                if 'pm install' in cmd:
+                    return b'Success\n'
+                return b''
+
+            res = install_arceus.install_apk_via_root(good, shell_fn=fake_runner, min_bytes=64)
+            self.assertTrue(res['ok'])
+            self.assertEqual(res['package'], 'free.noka9')
+
+            cfg_file = Path(td) / 'monitor_termux.json'
+            cfg_file.write_text((ROOT / 'monitor_termux.example.json').read_text(encoding='utf-8'), encoding='utf-8')
+            install_arceus.update_config_package(cfg_file, 'com.roblox.client')
+            updated = json.loads(cfg_file.read_text(encoding='utf-8'))
+            self.assertEqual(updated['accounts']['main']['roblox_package'], 'com.roblox.client')
+
+
+class LoginCookieTests(unittest.TestCase):
+    def test_normalize_cookie(self) -> None:
+        self.assertEqual(login_cookie.normalize_cookie(' .ROBLOSECURITY=_|WARNING:abc '), '_|WARNING:abc')
+        self.assertEqual(login_cookie.normalize_cookie('"_|WARNING:xyz"'), '_|WARNING:xyz')
+
+    def test_inject_cookie_creates_db_and_updates_config(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / 'monitor_termux.json'
+            cfg_path.write_text((ROOT / 'monitor_termux.example.json').read_text(encoding='utf-8'), encoding='utf-8')
+            copied_dbs = []
+
+            def fake_runner(cmd: str, **_kw) -> bytes:
+                if 'echo yes || echo no' in cmd:
+                    return b'no\n'
+                if cmd.startswith('stat -c %u:%g'):
+                    return b'10055:10055\n'
+                if 'cookies_tmp.db' in cmd and 'cp ' in cmd:
+                    for tok in cmd.split():
+                        clean = tok.strip("'\"")
+                        if clean.endswith('cookies_tmp.db') and Path(clean).is_file():
+                            con = sqlite3.connect(clean)
+                            row = con.execute("SELECT host_key, name, value FROM cookies").fetchone()
+                            con.close()
+                            copied_dbs.append(row)
+                return b''
+
+            with mock.patch.object(login_cookie, '_bootstrap_webview_cookies_db', return_value=False):
+                user = login_cookie.inject_cookie_into_package(
+                    'free.noka9',
+                    '_|WARNING:-DO-NOT-SHARE-THIS.--TESTCOOKIE1234567890',
+                    user_info={'id': '999001', 'name': 'TestPirate', 'displayName': 'TestPirate'},
+                    cfg_path=cfg_path,
+                    shell_fn=fake_runner,
+                )
+
+            self.assertEqual(user['name'], 'TestPirate')
+            self.assertEqual(len(copied_dbs), 1)
+            self.assertEqual(copied_dbs[0], ('.roblox.com', '.ROBLOSECURITY', '_|WARNING:-DO-NOT-SHARE-THIS.--TESTCOOKIE1234567890'))
+            cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
+            self.assertEqual(cfg['accounts']['main']['username'], 'TestPirate')
+            self.assertEqual(cfg['accounts']['main']['roblox_package'], 'free.noka9')
+
+
+class OptimizeAndAndroidLocalTests(unittest.TestCase):
+    def test_detect_installed_roblox_packages_priority(self) -> None:
+        out = b'package:com.termux\npackage:free.noka11\npackage:com.roblox.client\npackage:free.noka9\n'
+        pkgs = android_local.detect_installed_roblox_packages(shell_fn=lambda cmd, **_kw: out)
+        self.assertEqual(pkgs, ['free.noka9', 'com.roblox.client', 'free.noka11'])
+
+    def test_apply_optimizations_deploys_lua_and_debloats(self) -> None:
+        cmds = []
+
+        def fake_runner(cmd: str, **_kw) -> bytes:
+            cmds.append(cmd)
+            if 'ro.build.version.sdk' in cmd:
+                return b'31\n'
+            if 'dumpsys package' in cmd:
+                return b''
+            if 'pm disable-user' in cmd:
+                return b'OK:com.android.vending\nOK:com.google.android.gms\n'
+            if 'memory.limit_in_bytes' in cmd:
+                return b'LIMIT=3435134976 RSS=500000000 SWAP=100000000\n'
+            return b''
+
+        res = optimize_local.apply_optimizations(
+            roblox_package='free.noka9',
+            lua_dir=ROOT / 'lua',
+            shell_fn=fake_runner,
+        )
+        self.assertTrue(res['ok'])
+        self.assertEqual(res['sdk_int'], 31)
+        self.assertEqual(res['debloated_packages'], 2)
+        self.assertIn('watchdog_telemetry.lua', res['deployed'])
+        self.assertIn('00_lite_optimizer.lua', res['deployed'])
+        self.assertIn('/data/local/tmp/ClientAppSettings.json', res['deployed'])
+        self.assertIn('ClientAppSettings.json->free.noka9', res['deployed'])
+        self.assertEqual(len(res['disabled_components']), len(optimize_local.ROBLOX_ISOLATE_COMPONENTS))
+        joined = '\n'.join(cmds)
+        self.assertIn('com.google.android.gms', joined)
+        self.assertIn('com.android.providers.contacts', joined)
+        self.assertIn('max_cached_processes 4', joined)
+
+
+class WatchdogAndPanelSyncTests(unittest.TestCase):
+    def test_panel_sync_request_mac_handoff_sends_manual_challenge_flag(self) -> None:
+        captured = []
+
+        def fake_http_json(url: str, *, token: str, method: str = 'GET', payload=None, timeout: float = 15.0):
+            captured.append((method, url, payload))
+            if method == 'POST':
+                return 202, {'ok': True, 'job': {'job_id': 'job123', 'status': 'queued'}}
+            return 200, {'ok': True, 'job': {'job_id': 'job123', 'status': 'completed'}}
+
+        with mock.patch.object(panel_sync, '_http_json', side_effect=fake_http_json):
+            res = panel_sync.request_mac_handoff(
+                'http://100.124.105.40:8787',
+                'tok-secret',
+                username='TestPirate',
+                alias='main',
+                vm_label='VSPHONE_01',
+                blox_fruits_url=android_local.DEFAULT_BLOX_FRUITS_URL,
+                reason='challenge_detected',
+                sleep_fn=lambda _s: None,
+            )
+
+        self.assertEqual(res['status'], 'completed')
+        self.assertEqual(captured[0][0], 'POST')
+        self.assertTrue(captured[0][2]['manual_challenge'])
+
+    def test_watchdog_challenge_without_mac_reports_manual_required(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / 'monitor_termux.json'
+            cfg = json.loads((ROOT / 'monitor_termux.example.json').read_text(encoding='utf-8'))
+            cfg['panel_sync']['enabled'] = False
+            cfg['challenge']['use_mac'] = False
+            cfg['accounts']['main']['username'] = 'TestPirate'
+            cfg_path.write_text(json.dumps(cfg), encoding='utf-8')
+
+            runner = watchdog_termux.TermuxWatchdogRunner(cfg_path, dry_run=False, verbose=False)
+            try:
+                watcher = runner.watchers['main']
+                probe = android_local.AndroidProbeResult(
+                    device_epoch=1700000100,
+                    pid=4242,
+                    rss_kb=400000,
+                    process_start_epoch=1700000000,
+                    in_foreground=True,
+                    autoexec_present=True,
+                    telemetry_mtime=None,
+                    telemetry=None,
+                    log_name='test_20261211T100000Z_Player_1_last.log',
+                    log_mtime=1700000100,
+                    log_state=android_local.AndroidLogState(
+                        challenge_active=True,
+                        challenge_displayed=True,
+                        challenge_first_epoch=1700000090.0,
+                        challenge_last_epoch=1700000095.0,
+                    ),
+                )
+                out = runner._handle_local_challenge('main', runner.accounts['main'], watcher, probe, 'challenge_detected')
+                self.assertEqual(out['mode'], 'manual_required')
+            finally:
+                runner.notifier.stop()
+                runner.panel_sync.stop()
+
+    def test_watchdog_log_parser_fast_kick_and_min_epoch(self) -> None:
+        lines = [
+            '2026-12-11T02:00:00.000Z,0.0 [FLog::WebView] Sending command: {"params":{"feature":"challengeDisplayed"}} to WebViewService',
+            '2026-12-11T02:05:00.000Z,0.0 [FLog::Output] ! Joining game \'aaaa-bbbb\' place 2753915549 at 1.2.3.4',
+            '2026-12-11T02:06:00.000Z,0.0 Warning: [Chuoi Hub] Script updated. Please execute the latest version.',
+        ]
+        min_ep = android_local.parse_log_epoch(lines[1])
+        st = android_local.parse_android_player_log(lines, min_epoch=min_ep)
+        self.assertFalse(st.challenge_active)
+        self.assertTrue(st.disconnected)
+        self.assertEqual(st.disconnect_reason, 'chuoi_hub_script_updated')
+
+    def test_no_android_press_hold_dependency(self) -> None:
+        self.assertFalse((ROOT / 'android_press_hold.py').exists())
+        src = (ROOT / 'watchdog_termux.py').read_text(encoding='utf-8')
+        self.assertNotIn('android_press_hold', src)
+
+    def test_example_json_and_client_app_settings_valid(self) -> None:
+        cfg = json.loads((ROOT / 'monitor_termux.example.json').read_text(encoding='utf-8'))
+        self.assertEqual(cfg['default_account'], 'main')
+        self.assertEqual(cfg['arceus']['gofile_url'], 'https://gofile.io/d/G4ADIkEC')
+        cas = json.loads((ROOT / 'lua/ClientAppSettings.json').read_text(encoding='utf-8'))
+        self.assertNotIn('FLogGraphics', cas)
+        self.assertNotIn('DFLogMimalloc', cas)
+        self.assertEqual(cas['FFlagDebugGraphicsPreferNoGraphics'], 'True')
+
+    def test_vsphone_cli_ensure_config(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / 'monitor_termux.json'
+            cfg = vsphone_cli.ensure_config_exists(target)
+            self.assertTrue(target.is_file())
+            self.assertIn('main', cfg['accounts'])
+
+
+if __name__ == '__main__':
+    unittest.main()

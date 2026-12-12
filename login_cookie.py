@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Injeta cookie .ROBLOSECURITY no WebView + appStorage.json + shared_prefs/prefs.xml do Arceus X no Termux."""
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import os
+from pathlib import Path
+import shlex
+import sqlite3
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from typing import Any, Callable, Dict, List, Optional
+import xml.etree.ElementTree as ET
+
+import android_local
+
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / 'monitor_termux.json'
+
+
+def normalize_cookie(raw: str) -> str:
+    cookie = (raw or '').strip()
+    if cookie.lower().startswith('.roblosecurity='):
+        cookie = cookie.split('=', 1)[1].strip()
+    if cookie.startswith('"') and cookie.endswith('"') and len(cookie) > 2:
+        cookie = cookie[1:-1].strip()
+    return cookie
+
+
+def verify_cookie_api(cookie: str, *, timeout: float = 15.0) -> Dict[str, str]:
+    req = urllib.request.Request(
+        'https://users.roblox.com/v1/users/authenticated',
+        headers={'Cookie': f'.ROBLOSECURITY={cookie}', 'Accept': 'application/json'},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            user = json.loads(resp.read().decode('utf-8'))
+    except urllib.error.HTTPError as err:
+        raise ValueError(f'Cookie rejeitado pela API Roblox (HTTP {err.code}).') from err
+    uid = str(user.get('id') or '').strip()
+    uname = str(user.get('name') or '').strip()
+    dname = str(user.get('displayName') or uname).strip()
+    if not uid or not uname:
+        raise ValueError('Resposta inesperada da API Roblox ao validar o cookie.')
+    return {'id': uid, 'name': uname, 'displayName': dname}
+
+
+def _bootstrap_webview_cookies_db(
+    pkg: str,
+    db_path: str,
+    runner: Callable[..., bytes],
+    *,
+    wait_seconds: float = 25.0,
+) -> bool:
+    """Se o app nunca foi aberto, inicia rapidamente para o WebView criar o SQLite Cookies."""
+    q_db = shlex.quote(db_path)
+    exists = runner(f'[ -f {q_db} ] && echo yes || echo no', timeout=10.0).decode('utf-8', errors='replace').strip()
+    if exists == 'yes':
+        return True
+    print(f'[login] Banco Cookies ainda não existe em {pkg}; abrindo app para inicializar WebView...')
+    runner(f'monkey -p {shlex.quote(pkg)} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true', timeout=15.0)
+    deadline = time.monotonic() + max(5.0, wait_seconds)
+    while time.monotonic() < deadline:
+        time.sleep(1.5)
+        exists = runner(f'[ -f {q_db} ] && echo yes || echo no', timeout=10.0).decode('utf-8', errors='replace').strip()
+        if exists == 'yes':
+            time.sleep(1.0)
+            return True
+    return False
+
+
+def _ensure_cookies_table(db_file: Path) -> None:
+    """Garante schema compatível com Chromium WebView caso o arquivo precise ser criado do zero."""
+    con = sqlite3.connect(str(db_file))
+    try:
+        cols = [r[1] for r in con.execute('PRAGMA table_info(cookies)').fetchall()]
+        if cols:
+            return
+        con.execute(
+            '''
+            CREATE TABLE IF NOT EXISTS cookies (
+                creation_utc INTEGER NOT NULL,
+                host_key TEXT NOT NULL,
+                top_frame_site_key TEXT NOT NULL DEFAULT '',
+                name TEXT NOT NULL,
+                value TEXT NOT NULL,
+                encrypted_value BLOB NOT NULL DEFAULT X'',
+                path TEXT NOT NULL,
+                expires_utc INTEGER NOT NULL,
+                is_secure INTEGER NOT NULL,
+                is_httponly INTEGER NOT NULL,
+                last_access_utc INTEGER NOT NULL,
+                has_expires INTEGER NOT NULL,
+                is_persistent INTEGER NOT NULL,
+                priority INTEGER NOT NULL,
+                samesite INTEGER NOT NULL,
+                source_scheme INTEGER NOT NULL,
+                source_port INTEGER NOT NULL,
+                is_same_party INTEGER NOT NULL DEFAULT 0,
+                last_update_utc INTEGER NOT NULL DEFAULT 0
+            )
+            '''
+        )
+        con.commit()
+    finally:
+        con.close()
+
+
+def inject_cookie_into_package(
+    pkg: str,
+    cookie: str,
+    *,
+    user_info: Optional[Dict[str, str]] = None,
+    cfg_path: Optional[Path] = DEFAULT_CONFIG_PATH,
+    shell_fn: Optional[Callable[..., bytes]] = None,
+) -> Dict[str, str]:
+    if not android_local.valid_package(pkg):
+        raise ValueError(f'Pacote inválido: {pkg!r}')
+    clean_cookie = normalize_cookie(cookie)
+    if not clean_cookie:
+        raise ValueError('Cookie vazio.')
+
+    user = user_info or verify_cookie_api(clean_cookie)
+    uid = user['id']
+    uname = user['name']
+    dname = user.get('displayName') or uname
+    print(f'[login] Cookie válido: {uname} (id={uid})')
+
+    runner = shell_fn or (lambda cmd, **kw: android_local.run_shell(cmd, as_root=True, timeout=kw.get('timeout', 20.0)))
+    pkg_dir = f'/data/data/{pkg}'
+    db_dir = f'{pkg_dir}/app_webview/Default'
+    db_path = f'{db_dir}/Cookies'
+    st_path = f'{pkg_dir}/files/appData/LocalStorage/appStorage.json'
+    pf_path = f'{pkg_dir}/shared_prefs/prefs.xml'
+
+    has_db = _bootstrap_webview_cookies_db(pkg, db_path, runner)
+    runner(f'am force-stop {shlex.quote(pkg)}', timeout=15.0)
+    owner = runner(f'stat -c %u:%g {shlex.quote(pkg_dir)}', timeout=10.0).decode('utf-8', errors='replace').strip()
+    if not owner or ':' not in owner:
+        raise RuntimeError(f'Não foi possível ler uid:gid de {pkg_dir}; o pacote {pkg} está instalado?')
+
+    with tempfile.TemporaryDirectory(prefix='vs_login_') as tmpdir:
+        tmp_root = Path(tmpdir)
+        os.chmod(tmp_root, 0o700)
+        tmp_db = tmp_root / 'cookies_tmp.db'
+        tmp_st = tmp_root / 'appstorage_tmp.json'
+        tmp_pf = tmp_root / 'prefs_tmp.xml'
+
+        if has_db:
+            runner(f'cp {shlex.quote(db_path)} {shlex.quote(str(tmp_db))} && chmod 666 {shlex.quote(str(tmp_db))}')
+        _ensure_cookies_table(tmp_db)
+
+        has_st = (
+            runner(
+                f'[ -f {shlex.quote(st_path)} ] && cp {shlex.quote(st_path)} {shlex.quote(str(tmp_st))} '
+                f'&& chmod 666 {shlex.quote(str(tmp_st))} && echo yes || echo no'
+            )
+            .decode('utf-8', errors='replace')
+            .strip()
+            == 'yes'
+        )
+        has_pf = (
+            runner(
+                f'[ -f {shlex.quote(pf_path)} ] && cp {shlex.quote(pf_path)} {shlex.quote(str(tmp_pf))} '
+                f'&& chmod 666 {shlex.quote(str(tmp_pf))} && echo yes || echo no'
+            )
+            .decode('utf-8', errors='replace')
+            .strip()
+            == 'yes'
+        )
+
+        con = sqlite3.connect(str(tmp_db))
+        try:
+            cols = [r[1] for r in con.execute('PRAGMA table_info(cookies)').fetchall()]
+            now_us = (int(time.time()) + 11644473600) * 1000000
+            exp_us = (int(time.time()) + 365 * 86400 + 11644473600) * 1000000
+            defaults: Dict[str, Any] = {
+                'creation_utc': now_us,
+                'host_key': '.roblox.com',
+                'top_frame_site_key': '',
+                'name': '.ROBLOSECURITY',
+                'value': clean_cookie,
+                'encrypted_value': b'',
+                'path': '/',
+                'expires_utc': exp_us,
+                'is_secure': 1,
+                'is_httponly': 1,
+                'last_access_utc': now_us,
+                'has_expires': 1,
+                'is_persistent': 1,
+                'priority': 1,
+                'samesite': -1,
+                'source_scheme': 2,
+                'source_port': 443,
+                'is_same_party': 0,
+                'last_update_utc': now_us,
+            }
+            con.execute("DELETE FROM cookies WHERE name='.ROBLOSECURITY' AND host_key IN ('.roblox.com','www.roblox.com')")
+            con.execute(
+                f"INSERT INTO cookies ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                [defaults.get(c, 0) for c in cols],
+            )
+            con.commit()
+        finally:
+            con.close()
+
+        if has_st:
+            try:
+                st = json.loads(tmp_st.read_text(encoding='utf-8', errors='replace') or '{}')
+            except ValueError:
+                st = {}
+            if not isinstance(st, dict):
+                st = {}
+            st['UserId'] = uid
+            st['Username'] = uname
+            st['DisplayName'] = dname
+            st.pop('AccountBlob', None)
+            tmp_st.write_text(json.dumps(st), encoding='utf-8')
+
+        if has_pf:
+            try:
+                root = ET.fromstring(tmp_pf.read_text(encoding='utf-8', errors='replace'))
+            except ET.ParseError:
+                root = ET.Element('map')
+        else:
+            root = ET.Element('map')
+
+        def set_pref(tag: str, name: str, val: str) -> None:
+            for e in list(root):
+                if e.attrib.get('name') == name:
+                    root.remove(e)
+            el = ET.SubElement(root, tag, {'name': name})
+            if tag == 'string':
+                el.text = val
+            else:
+                el.attrib['value'] = val
+
+        set_pref('long', 'userid_long', uid)
+        set_pref('string', 'username', uname)
+        set_pref('string', 'displayName', dname)
+        tmp_pf.write_text(
+            '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n' + ET.tostring(root, encoding='unicode') + '\n',
+            encoding='utf-8',
+        )
+
+        q_owner = shlex.quote(owner)
+        runner(
+            f'mkdir -p {shlex.quote(db_dir)} && cp {shlex.quote(str(tmp_db))} {shlex.quote(db_path)} '
+            f'&& rm -f {shlex.quote(db_path)}-journal {shlex.quote(db_path)}-wal {shlex.quote(db_path)}-shm '
+            f'&& chown -R {q_owner} {shlex.quote(pkg_dir + "/app_webview")} && chmod 600 {shlex.quote(db_path)}'
+        )
+        if has_st:
+            runner(
+                f'cp {shlex.quote(str(tmp_st))} {shlex.quote(st_path)} '
+                f'&& chown {q_owner} {shlex.quote(st_path)} && chmod 600 {shlex.quote(st_path)}'
+            )
+        runner(
+            f'mkdir -p {shlex.quote(pkg_dir + "/shared_prefs")} '
+            f'&& cp {shlex.quote(str(tmp_pf))} {shlex.quote(pf_path)} '
+            f'&& chown {q_owner} {shlex.quote(pf_path)} && chmod 660 {shlex.quote(pf_path)}'
+        )
+
+    if cfg_path is not None and cfg_path.is_file():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
+            changed = False
+            accounts = cfg.get('accounts') or {}
+            default_alias = cfg.get('default_account') or next(iter(accounts), None)
+            if default_alias and isinstance(accounts.get(default_alias), dict):
+                acc = accounts[default_alias]
+                if acc.get('roblox_package') != pkg:
+                    acc['roblox_package'] = pkg
+                    changed = True
+                if acc.get('username') != uname:
+                    acc['username'] = uname
+                    changed = True
+            if changed:
+                tmp_cfg = cfg_path.with_suffix('.json.tmp')
+                tmp_cfg.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+                os.replace(tmp_cfg, cfg_path)
+                print(f'[login] monitor_termux.json atualizado: {pkg} -> {uname}')
+        except Exception as err:
+            print(f'[login] Aviso: não foi possível atualizar monitor_termux.json ({err})')
+
+    print(f'[login] Pronto! {uname} (id={uid}) injetado em {pkg}.')
+    return user
+
+
+def resolve_target_package(explicit_pkg: Optional[str], cfg_path: Path) -> str:
+    if explicit_pkg:
+        return explicit_pkg.strip()
+    if cfg_path.is_file():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
+            accounts = cfg.get('accounts') or {}
+            default_alias = cfg.get('default_account') or next(iter(accounts), None)
+            if default_alias and isinstance(accounts.get(default_alias), dict):
+                pkg = str(accounts[default_alias].get('roblox_package') or '').strip()
+                if android_local.valid_package(pkg):
+                    return pkg
+        except Exception:
+            pass
+    detected = android_local.detect_installed_roblox_packages()
+    if detected:
+        return detected[0]
+    return android_local.DEFAULT_ROBLOX_PACKAGE
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description='Injeta cookie .ROBLOSECURITY no Arceus X/Roblox na VM VSPhone.')
+    p.add_argument('package', nargs='?', default=None, help='Pacote alvo (opcional; detecta automaticamente)')
+    p.add_argument('--config', type=Path, default=DEFAULT_CONFIG_PATH, help='Caminho para monitor_termux.json')
+    p.add_argument('--cookie-file', type=Path, default=None, help='Lê o cookie de um arquivo local em vez do prompt')
+    p.add_argument('--stdin', action='store_true', help='Lê o cookie via stdin (útil para pipe)')
+    p.add_argument('--echo', action='store_true', help='Exibe o cookie ao colar no terminal (padrão: oculto)')
+    return p
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    if not android_local.check_root_access():
+        print('ERRO: root (su ou /system/bin/vu) indisponível neste shell.', file=sys.stderr)
+        return 1
+
+    pkg = resolve_target_package(args.package, args.config)
+    print(f'[login] Pacote alvo: {pkg}')
+
+    if args.cookie_file is not None:
+        raw_cookie = args.cookie_file.read_text(encoding='utf-8', errors='replace').strip()
+    elif args.stdin:
+        raw_cookie = sys.stdin.read().strip()
+    elif args.echo:
+        raw_cookie = input('Cole o cookie .ROBLOSECURITY e aperte Enter: ').strip()
+    else:
+        raw_cookie = getpass.getpass('Cole o cookie .ROBLOSECURITY (entrada oculta) e aperte Enter: ').strip()
+
+    try:
+        inject_cookie_into_package(pkg, raw_cookie, cfg_path=args.config)
+        return 0
+    except Exception as err:
+        print(f'ERRO: {err}', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -1,0 +1,14 @@
+# Arquivos locais por VM (nunca commitar tokens, cookies, logs ou APKs)
+data/
+monitor_termux.json
+*.apk
+*.apks
+*.idsig
+*.log
+*.log.*
+*.bak
+*.tmp
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store

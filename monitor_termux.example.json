@@ -1,0 +1,51 @@
+{
+  "default_account": "main",
+  "arceus": {
+    "gofile_url": "https://gofile.io/d/G4ADIkEC"
+  },
+  "accounts": {
+    "main": {
+      "username": "",
+      "roblox_package": "free.noka9",
+      "blox_fruits_url": "https://www.roblox.com/games/start?placeId=2753915549",
+      "window_mode": "fullscreen"
+    }
+  },
+  "challenge": {
+    "enabled": true,
+    "use_mac": true,
+    "mac_url": "",
+    "mac_timeout_seconds": 360.0,
+    "mac_poll_interval_seconds": 2.0
+  },
+  "watchdog": {
+    "poll_interval_seconds": 10.0,
+    "stall_timeout_seconds": 360.0,
+    "boot_grace_seconds": 360.0,
+    "join_grace_seconds": 120.0,
+    "disconnect_grace_seconds": 45.0,
+    "heartbeat_stale_seconds": 180.0,
+    "challenge_confirm_seconds": 0.0,
+    "challenge_cooldown_seconds": 60.0,
+    "restart_cooldown_seconds": 45.0,
+    "trim_interval_seconds": 180.0,
+    "autoexec_dir": "/sdcard/Arceus X/Autoexec",
+    "workspace_dir": "/sdcard/Arceus X/Workspace"
+  },
+  "webhook": {
+    "enabled": false,
+    "url_file": "data/webhook_url.txt",
+    "summary_interval_seconds": 1800.0,
+    "notify_watchdog_events": true,
+    "notify_legendary": true,
+    "notify_level_milestones": true,
+    "mention_on_mythical": "@everyone"
+  },
+  "panel_sync": {
+    "enabled": true,
+    "url": "http://100.124.105.40:8787/api/telemetry/sync",
+    "token_file": "data/sync_token.txt",
+    "vm_label": "VSPHONE_01",
+    "interval_seconds": 30.0
+  }
+}
