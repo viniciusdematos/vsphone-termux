@@ -352,6 +352,10 @@ class AccountStore:
             conn = self._connect()
             try:
                 conn.executescript(SCHEMA_SQL)
+                cols = {r['name'] for r in conn.execute('PRAGMA table_info(accounts)').fetchall()}
+                if 'race_stage' not in cols:
+                    conn.execute("ALTER TABLE accounts ADD COLUMN race_stage TEXT NOT NULL DEFAULT ''")
+                self._migrate_existing_rows(conn)
                 conn.commit()
             finally:
                 conn.close()
@@ -359,6 +363,35 @@ class AccountStore:
                 os.chmod(self.db_path, 0o600)
             except OSError:
                 pass
+
+    @staticmethod
+    def _migrate_existing_rows(conn: sqlite3.Connection) -> None:
+        """Normaliza `race`/`race_stage` legados e limpa itens cosméticos/materiais já gravados."""
+        rows = conn.execute(
+            'SELECT id, race, race_stage, mythical_fruits_json, mythical_items_json FROM accounts'
+        ).fetchall()
+        for r in rows:
+            norm_race, norm_stage = normalize_race_and_stage(r['race'], r['race_stage'])
+            raw_mf = _parse_json_dict(r['mythical_fruits_json'])
+            raw_mi = _parse_json_dict(r['mythical_items_json'])
+            clean_mf = filter_mythical_fruits(raw_mf)
+            clean_mi = filter_mythical_items(raw_mi)
+            clean_mf_json = json.dumps(clean_mf, ensure_ascii=False)
+            clean_mi_json = json.dumps(clean_mi, ensure_ascii=False)
+            if (
+                norm_race != (r['race'] or '')
+                or norm_stage != (r['race_stage'] or '')
+                or clean_mf != _normalize_item_map(raw_mf)
+                or clean_mi != _normalize_item_map(raw_mi)
+            ):
+                conn.execute(
+                    """
+                    UPDATE accounts
+                    SET race = ?, race_stage = ?, mythical_fruits_json = ?, mythical_items_json = ?
+                    WHERE id = ?
+                    """,
+                    (norm_race, norm_stage, clean_mf_json, clean_mi_json, int(r['id'])),
+                )
 
     @staticmethod
     def _row_to_dict(row: sqlite3.Row, *, include_secrets: bool = True) -> Dict[str, Any]:
@@ -446,14 +479,16 @@ class AccountStore:
                         a['username'],
                         a.get('email', ''),
                         a.get('vm_label', ''),
+                        a.get('watchdog_alias', ''),
                         a.get('race', ''),
                         a.get('race_stage', ''),
+                        a.get('race_display', ''),
                         a.get('fighting_style', ''),
                         a.get('devil_fruit', ''),
                         a.get('notes', ''),
                         ' '.join(a.get('mythical_fruits', {}).keys()),
                         ' '.join(a.get('mythical_items', {}).keys()),
-                        ' '.join(a.get('legendary_items', {}).keys()),
+                        ' '.join(a.get('fighting_styles', {}).keys()),
                     ]).lower()
                     if q in haystack:
                         filtered.append(a)
@@ -604,8 +639,21 @@ class AccountStore:
                     updates['mythical_items_json'] = json.dumps(filter_mythical_items(payload['mythical_items']), ensure_ascii=False)
                 if 'legendary_items' in payload:
                     updates['legendary_items_json'] = json.dumps(_normalize_item_map(payload['legendary_items']), ensure_ascii=False)
-                if 'fighting_styles' in payload:
-                    styles = merge_fighting_styles({}, payload['fighting_styles'] or {})
+                if 'fighting_styles' in payload or 'fighting_style' in payload or 'fighting_style_mastery' in payload:
+                    base_styles = _parse_json_dict(existing['fighting_styles_json'])
+                    if 'fighting_styles' in payload and isinstance(payload.get('fighting_styles'), dict):
+                        base_styles = {}
+                        inc_styles = payload['fighting_styles']
+                    else:
+                        inc_styles = {}
+                    fstyle = updates.get('fighting_style', existing['fighting_style'])
+                    fmast = updates.get('fighting_style_mastery', existing['fighting_style_mastery'])
+                    styles = merge_fighting_styles(
+                        base_styles,
+                        inc_styles,
+                        current_style=fstyle,
+                        current_mastery=fmast,
+                    )
                     updates['fighting_styles_json'] = json.dumps(styles, ensure_ascii=False)
 
                 cols = ', '.join(f'{k} = ?' for k in updates)
@@ -756,7 +804,7 @@ class AccountStore:
         beli = _safe_int(payload.get('beli'))
         fragments = _safe_int(payload.get('fragments'))
         bounty = _safe_int(payload.get('bounty'))
-        w_state = _clean_str(payload.get('watchdog_state'), 64)
+        w_state = _clean_str(payload.get('watchdog_state') or payload.get('state'), 64)
         inv_source = _clean_str(payload.get('inventory_source'), 64)
         inc_styles = payload.get('fighting_styles') if isinstance(payload.get('fighting_styles'), dict) else {}
         inc_myth_fruits = filter_mythical_fruits(payload.get('mythical_fruits'))
@@ -825,16 +873,34 @@ class AccountStore:
                         new_race_stage = cur_race_stage
 
                 new_style = fighting_style or row['fighting_style']
-                new_mast = fighting_mastery if fighting_mastery is not None else row['fighting_style_mastery']
+                new_mast = (
+                    fighting_mastery
+                    if fighting_style
+                    else (fighting_mastery if fighting_mastery is not None else row['fighting_style_mastery'])
+                )
                 merged_styles = merge_fighting_styles(
                     _parse_json_dict(row['fighting_styles_json']),
                     inc_styles,
                     current_style=new_style,
                     current_mastery=new_mast,
                 )
-                merged_mf = filter_mythical_fruits(merge_item_maps(_parse_json_dict(row['mythical_fruits_json']), inc_myth_fruits))
-                merged_mi = filter_mythical_items(merge_item_maps(_parse_json_dict(row['mythical_items_json']), inc_myth_items))
-                merged_li = merge_item_maps(_parse_json_dict(row['legendary_items_json']), inc_leg_items)
+                authoritative_fruits = inv_source in ('commf_getInventory', 'commf_getInventoryFruits')
+                authoritative_all = inv_source == 'commf_getInventory'
+                merged_mf = filter_mythical_fruits(merge_item_maps(
+                    filter_mythical_fruits(_parse_json_dict(row['mythical_fruits_json'])),
+                    inc_myth_fruits,
+                    replace_exact=authoritative_fruits,
+                ))
+                merged_mi = filter_mythical_items(merge_item_maps(
+                    filter_mythical_items(_parse_json_dict(row['mythical_items_json'])),
+                    inc_myth_items,
+                    replace_exact=authoritative_all,
+                ))
+                merged_li = merge_item_maps(
+                    _parse_json_dict(row['legendary_items_json']),
+                    inc_leg_items,
+                    replace_exact=authoritative_all,
+                )
                 # Se a conta estava em `estoque` e começou a enviar telemetria real, passa automaticamente para `upando`
                 next_status = 'upando' if row['status'] == 'estoque' else row['status']
 
@@ -904,6 +970,7 @@ class AccountStore:
         total_mythical_fruits = 0
         total_mythical_items = 0
         max_level = 0
+        last_sync = ''
         for a in accounts:
             st = a.get('status') or 'upando'
             by_status[st] = by_status.get(st, 0) + 1
@@ -913,11 +980,16 @@ class AccountStore:
             total_mythical_items += len(a['mythical_items'])
             if isinstance(a.get('level'), int) and a['level'] > max_level:
                 max_level = a['level']
+            if a.get('last_sync_at') and a['last_sync_at'] > last_sync:
+                last_sync = a['last_sync_at']
         return {
             'total': len(accounts),
+            'total_accounts': len(accounts),
             'by_status': by_status,
             'with_mythical': with_mythical,
+            'accounts_with_mythicals': with_mythical,
             'total_mythical_fruits': total_mythical_fruits,
             'total_mythical_items': total_mythical_items,
             'max_level': max_level,
+            'last_sync_at': last_sync,
         }

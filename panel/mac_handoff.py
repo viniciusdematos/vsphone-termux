@@ -1,8 +1,8 @@
-"""Fila de handoff manual no Roblox oficial do Mac (`/Applications/Roblox.app`) para VMs VSPhone.
+"""Fila de handoff automático no Roblox oficial do Mac (`/Applications/Roblox.app`) para VMs VSPhone.
 
 Limpa sessão anterior do Roblox no Mac, autentica com o `.ROBLOSECURITY` da conta (vindo da VM
-ou do banco SQLite do painel), abre o Blox Fruits no Mac para conclusão manual de qualquer
-verificação na tela, confirma a entrada passivamente pelos logs e encerra o Roblox no Mac
+ou do banco SQLite do painel), abre o Blox Fruits no Mac com Press and Hold automático,
+confirma a entrada passivamente pelos logs e encerra o Roblox no Mac
 para a VM VSPhone reabrir o jogo.
 """
 from __future__ import annotations
@@ -18,11 +18,19 @@ import time
 from typing import Any, Callable, Dict, Optional
 import uuid
 
-from panel import roblox_mac
+from panel import challenge, roblox_mac
 from panel.store import AccountStore
 
 DEFAULT_BLOX_FRUITS_URL = 'https://www.roblox.com/games/start?placeId=2753915549'
 _PLACE_ID_RE = re.compile(r'placeId=(\d+)')
+
+
+class HandoffAuthError(ValueError):
+    """Erro de autenticação/sessão no handoff do Mac com error_code estruturado."""
+
+    def __init__(self, message: str, *, error_code: str) -> None:
+        super().__init__(message)
+        self.error_code = error_code
 
 
 def _extract_place_id(url: str) -> str:
@@ -71,18 +79,44 @@ def run_manual_mac_handoff(
         raise ValueError(f'Cookie .ROBLOSECURITY ausente para "{username}"')
 
     with mac_handoff_lock(lock_path):
-        verified = roblox_mac.verify_cookie(clean_cookie)
+        verified = roblox_mac.verify_cookie(clean_cookie, expected_username=username)
         if not verified.get('valid'):
-            raise ValueError(f'Cookie inválido para "{username}" ({verified.get("reason") or verified.get("http_status")})')
+            reason = verified.get('reason') or verified.get('http_status')
+            if verified.get('http_status') == 403 and verified.get('reason') == 'account_moderated_or_locked':
+                raise HandoffAuthError(
+                    f'Conta "{username}" bloqueada/moderada no Roblox (AccountLock/Moderação — HTTP 403); '
+                    f'desbloqueie em https://www.roblox.com/not-approved',
+                    error_code='account_moderated_or_locked',
+                )
+            raise HandoffAuthError(
+                f'Cookie inválido para "{username}" ({reason})',
+                error_code='cookie_invalid_or_expired',
+            )
+        if verified.get('matches_expected_username') is False:
+            raise HandoffAuthError(
+                f'Cookie pertence a "{verified.get("name")}", mas a conta espera "{username}"',
+                error_code='cookie_username_mismatch',
+            )
+
+        log_cb('Verificando helper e permissões para Press and Hold automático...')
+        controller = challenge.ChallengeController(
+            challenge.build_helper(), challenge.ChallengeConfig(), notify_fn=log_cb,
+        )
+        controller.prepare()
 
         log_cb(f'Limpando sessão anterior do Roblox no Mac e abrindo {verified.get("name")} (place {place_id})...')
         roblox_mac.cleanup_roblox_mac()
-        pre_logs = roblox_mac.snapshot_log_names()
+        pre_logs = roblox_mac.snapshot_roblox_logs()
         started_at = time.time()
-        launch_rep = roblox_mac.launch_roblox_mac(clean_cookie, place_id, verified=verified)
+        launch_rep = roblox_mac.launch_mac_with_cookie(
+            clean_cookie,
+            place_id,
+            expected_username=username,
+            verify_fn=lambda *_args, **_kwargs: verified,
+        )
         _notify_macos(
             f'VSPhone Handoff ({vm_label})',
-            f'Roblox aberto para {verified.get("name")}. Conclua a verificação na janela se aparecer.',
+            f'Roblox aberto para {verified.get("name")}. Press and Hold automático ativo; aguardando entrada no jogo.',
         )
         try:
             entry_rep = roblox_mac.wait_for_game_entry(
@@ -91,6 +125,7 @@ def run_manual_mac_handoff(
                 started_at=started_at,
                 timeout_seconds=float(join_timeout),
                 notify_fn=log_cb,
+                challenge_controller=controller,
             )
             if not entry_rep.get('entered'):
                 raise RuntimeError(f'Roblox encerrou antes de confirmar entrada ({entry_rep.get("reason")})')
@@ -108,7 +143,7 @@ def run_manual_mac_handoff(
 
 
 class MacHandoffManager:
-    """Gerencia fila serializada de handoff manual no Mac para VMs VSPhone."""
+    """Gerencia fila serializada de handoff automático no Mac para VMs VSPhone."""
 
     def __init__(
         self,
@@ -173,7 +208,7 @@ class MacHandoffManager:
                 'vm_label': (vm_label or 'VSPHONE').strip(),
                 'blox_fruits_url': (blox_fruits_url or DEFAULT_BLOX_FRUITS_URL).strip(),
                 'reason': (reason or '').strip(),
-                'manual_challenge': True,
+                'manual_challenge': False,
                 'created_at': now,
                 'started_at': None,
                 'finished_at': None,
@@ -230,6 +265,13 @@ class MacHandoffManager:
                     self._jobs[job_id]['status'] = 'completed'
                     self._jobs[job_id]['finished_at'] = time.time()
                     self._jobs[job_id]['result'] = res
+        except HandoffAuthError as err:
+            with self._lock:
+                if job_id in self._jobs:
+                    self._jobs[job_id]['status'] = 'failed'
+                    self._jobs[job_id]['finished_at'] = time.time()
+                    self._jobs[job_id]['error'] = str(err)
+                    self._jobs[job_id]['error_code'] = err.error_code
         except Exception as err:
             with self._lock:
                 if job_id in self._jobs:

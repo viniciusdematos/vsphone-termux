@@ -1,74 +1,164 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Painel VSPhone — Contas & Clones Blox Fruits</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Painel VSPhone — Estoque &amp; Contas Blox Fruits</title>
   <style>
     :root {
-      --bg: #0b101b;
-      --panel: #121a2a;
-      --panel-2: #182236;
-      --border: #24324d;
-      --text: #e6eefc;
-      --muted: #8ea1c2;
-      --accent: #3b82f6;
-      --ok: #10b981;
-      --warn: #f59e0b;
-      --danger: #ef4444;
+      --bg: #0b0f17;
+      --panel: #121826;
+      --panel-2: #182032;
+      --border: #253047;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --accent-dim: rgba(56, 189, 248, 0.14);
       --myth: #f43f5e;
-      --stock: #8b5cf6;
+      --myth-bg: rgba(244, 63, 94, 0.15);
+      --myth-item: #e879f9;
+      --myth-item-bg: rgba(232, 121, 249, 0.15);
+      --ok: #10b981;
+      --ok-bg: rgba(16, 185, 129, 0.15);
+      --warn: #f97316;
+      --warn-bg: rgba(249, 115, 22, 0.16);
+      --purple: #818cf8;
+      --purple-bg: rgba(129, 140, 248, 0.16);
+      --stock: #a78bfa;
+      --stock-bg: rgba(139, 92, 246, 0.16);
+      --radius: 10px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
     }
+
     * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 0;
       background: var(--bg);
       color: var(--text);
+      font-family: var(--sans);
       font-size: 14px;
+      line-height: 1.45;
     }
+
+    .wrap {
+      max-width: 1460px;
+      margin: 0 auto;
+      padding: 20px 22px 48px;
+    }
+
     header {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 16px 20px;
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
+      gap: 14px;
+      margin-bottom: 18px;
     }
-    h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
-    .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
-    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    button {
-      background: var(--panel-2);
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 12px var(--ok);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    button, select, input, textarea {
+      font-family: inherit;
+      font-size: 13px;
       color: var(--text);
+    }
+
+    .btn {
+      background: var(--panel-2);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 8px 12px;
+      padding: 8px 13px;
       cursor: pointer;
-      font-size: 13px;
-      font-weight: 500;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.12s, border-color 0.12s, transform 0.05s;
     }
-    button:hover { border-color: var(--accent); }
-    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    button.danger { border-color: #7f1d1d; color: #fca5a5; }
-    button.sm { padding: 4px 8px; font-size: 12px; border-radius: 6px; }
-    main { padding: 16px 20px 40px; max-width: 1600px; margin: 0 auto; }
-    .cards {
+    .btn:hover { background: #1f2a40; border-color: #364768; }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary {
+      background: #0284c7;
+      border-color: #0ea5e9;
+      color: #fff;
+    }
+    .btn-primary:hover { background: #0369a1; }
+    .btn-danger {
+      background: rgba(220, 38, 38, 0.14);
+      border-color: rgba(220, 38, 38, 0.4);
+      color: #fca5a5;
+    }
+    .btn-danger:hover { background: rgba(220, 38, 38, 0.25); }
+    .btn-xs {
+      padding: 4px 8px;
+      font-size: 11.5px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+
+    .stats-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
       gap: 10px;
       margin-bottom: 14px;
     }
-    .card {
+
+    .stat-card {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: var(--radius);
       padding: 12px 14px;
     }
-    .card .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
-    .card .v { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    .stat-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .stat-value {
+      font-size: 22px;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+    .stat-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
     .inbox-bar {
       display: flex;
       flex-wrap: wrap;
@@ -77,232 +167,627 @@
       gap: 10px;
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 14px;
+      border-radius: var(--radius);
+      padding: 9px 13px;
       margin-bottom: 14px;
       font-size: 12px;
     }
     .inbox-bar code {
-      background: #0d1422;
+      background: var(--bg);
+      border: 1px solid var(--border);
       padding: 2px 6px;
       border-radius: 5px;
       color: #93c5fd;
+      font-family: var(--mono);
+      font-size: 11.5px;
     }
+
     .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      margin-bottom: 14px;
+    }
+
+    .toolbar-left, .toolbar-right {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
       align-items: center;
-      margin-bottom: 12px;
     }
-    input, select, textarea {
-      background: var(--panel);
-      color: var(--text);
+
+    .input, .select {
+      background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 13px;
-      font-family: inherit;
+      padding: 7px 11px;
+      outline: none;
     }
-    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
-    .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-    .tab { padding: 6px 10px; border-radius: 999px; font-size: 12px; }
-    .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .input:focus, .select:focus, textarea:focus {
+      border-color: var(--accent);
+    }
+    .search-input { width: 280px; max-width: 100%; }
+
+    .tabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .tab {
+      background: transparent;
+      border: none;
+      padding: 5px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 12px;
+    }
+    .tab.active {
+      background: var(--panel-2);
+      color: var(--text);
+    }
+
+    .check-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      cursor: pointer;
+      font-size: 12px;
+      user-select: none;
+    }
+
     .table-wrap {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: var(--radius);
       overflow-x: auto;
     }
-    table { width: 100%; border-collapse: collapse; min-width: 1020px; }
-    th, td {
-      padding: 10px 10px;
-      border-bottom: 1px solid var(--border);
-      text-align: left;
-      vertical-align: top;
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      min-width: 900px;
     }
+
+    th.col-actions, td.col-actions {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .actions-cell {
+      display: inline-flex;
+      gap: 6px;
+      justify-content: flex-end;
+      align-items: center;
+    }
+
     th {
-      color: var(--muted);
+      text-align: left;
+      padding: 11px 12px;
       font-size: 11px;
       text-transform: uppercase;
-      letter-spacing: 0.4px;
-      background: #0f1625;
-      position: sticky;
-      top: 0;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      background: rgba(11, 15, 23, 0.45);
+      white-space: nowrap;
     }
-    tr:hover td { background: rgba(59, 130, 246, 0.05); }
+
+    td {
+      padding: 12px;
+      border-bottom: 1px solid rgba(37, 48, 71, 0.65);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(56, 189, 248, 0.03); }
+
+    .acc-name {
+      font-weight: 700;
+      font-size: 14.5px;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .acc-meta {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 4px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
     .badge {
-      display: inline-block;
-      padding: 2px 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
       border-radius: 999px;
       font-size: 11px;
       font-weight: 600;
-      text-transform: uppercase;
+      border: 1px solid transparent;
+      white-space: nowrap;
     }
-    .st-estoque { background: rgba(139, 92, 246, 0.2); color: #c4b5fd; }
-    .st-upando { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
-    .st-pronta { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
-    .st-anunciada { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
-    .st-vendida { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
-    .pill {
-      display: inline-block;
-      padding: 2px 6px;
-      margin: 2px 4px 2px 0;
-      border-radius: 6px;
-      font-size: 11px;
-      background: var(--panel-2);
+
+    .b-estoque { background: var(--stock-bg); color: #c4b5fd; border-color: rgba(139, 92, 246, 0.35); }
+    .b-upando { background: var(--accent-dim); color: var(--accent); border-color: rgba(56, 189, 248, 0.3); }
+    .b-pronta { background: var(--ok-bg); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
+    .b-anunciada { background: var(--purple-bg); color: #a5b4fc; border-color: rgba(129, 140, 248, 0.35); }
+    .b-vendida { background: rgba(148, 163, 184, 0.12); color: #94a3b8; border-color: rgba(148, 163, 184, 0.28); }
+
+    .b-myth-fruit { background: var(--myth-bg); color: #fda4af; border-color: rgba(244, 63, 94, 0.4); }
+    .b-myth-item { background: var(--myth-item-bg); color: #f0abfc; border-color: rgba(232, 121, 249, 0.4); }
+    .b-vm { background: rgba(148, 163, 184, 0.1); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.24); font-family: var(--mono); font-size: 10.5px; }
+    .b-miss { background: rgba(148, 163, 184, 0.08); color: #64748b; border-color: rgba(148, 163, 184, 0.2); }
+    .b-live { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; }
+    .b-stale { background: var(--warn-bg); color: #fdba74; }
+
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .lvl-big {
+      font-size: 16px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .sub-line {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .sub-line strong { color: var(--text); font-weight: 600; }
+
+    .status-select {
+      background: var(--bg);
       border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
     }
-    .pill.myth { border-color: rgba(244, 63, 94, 0.5); color: #fda4af; background: rgba(244, 63, 94, 0.12); }
-    .pill.leg { border-color: rgba(245, 158, 11, 0.45); color: #fde68a; background: rgba(245, 158, 11, 0.1); }
-    .muted { color: var(--muted); font-size: 12px; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-    .modal-bg {
+
+    .empty {
+      text-align: center;
+      padding: 46px 20px;
+      color: var(--muted);
+    }
+
+    /* Modal */
+    .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.7);
+      background: rgba(5, 8, 14, 0.78);
       display: none;
       align-items: center;
       justify-content: center;
       padding: 16px;
-      z-index: 50;
+      z-index: 100;
     }
-    .modal-bg.open { display: flex; }
+    .modal-backdrop.open { display: flex; }
+
     .modal {
-      width: 100%;
-      max-width: 640px;
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 18px;
-      max-height: 90vh;
-      overflow-y: auto;
+      width: 100%;
+      max-width: 760px;
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
     }
-    .modal h2 { margin: 0 0 12px; font-size: 16px; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
-    .field label { font-size: 12px; color: var(--muted); }
-    .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+    .modal-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .modal-header h2 { margin: 0; font-size: 16px; }
+
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: grid;
+      gap: 14px;
+    }
+
+    .modal-footer {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .section-title {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      font-weight: 700;
+      margin: 2px 0 -4px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .field label {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .field-row {
+      display: flex;
+      gap: 6px;
+      align-items: stretch;
+    }
+    .field-row input, .field-row textarea {
+      flex: 1;
+      min-width: 0;
+    }
+    .mono { font-family: var(--mono); font-size: 12.5px; }
+
+    textarea.input {
+      min-height: 76px;
+      resize: vertical;
+    }
+
     .toast {
       position: fixed;
       right: 18px;
       bottom: 18px;
       background: #1e293b;
-      border: 1px solid var(--accent);
-      color: var(--text);
+      border: 1px solid #38bdf8;
+      color: #fff;
       padding: 10px 14px;
-      border-radius: 10px;
+      border-radius: 8px;
       font-size: 13px;
-      display: none;
-      z-index: 80;
+      font-weight: 600;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: opacity 0.18s, transform 0.18s;
+      z-index: 200;
     }
-    .toast.show { display: block; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 720px) {
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>Painel VSPhone — Contas &amp; Clones</h1>
-      <div class="sub">Servidor independente (porta 8788) · Telemetria Termux via Tailscale + Inbox automática de .txt</div>
-    </div>
-    <div class="actions">
-      <button onclick="scanInbox()">Escanear pasta .txt</button>
-      <button onclick="openImportModal()">Importar Lote</button>
-      <button class="primary" onclick="openAccountModal()">+ Nova Conta</button>
-      <button onclick="refreshAll()">Atualizar</button>
-    </div>
-  </header>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="brand-dot" id="liveDot" title="Conectado ao servidor local"></div>
+        <div>
+          <h1>Painel VSPhone — Estoque &amp; Cofre de Contas</h1>
+          <div class="subtitle" id="syncSubtitle">Servidor independente (porta 8788) · Telemetria Termux + Inbox automática de .txt · Dados locais (127.0.0.1)</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="btn" id="btnScanInbox" title="Importar arquivos .txt pendentes">Escanear pasta .txt</button>
+        <button class="btn" id="btnRefresh" title="Atualizar agora">Atualizar</button>
+        <button class="btn" id="btnImport">Importar Lote</button>
+        <button class="btn btn-primary" id="btnNew">+ Nova Conta</button>
+      </div>
+    </header>
 
-  <main>
-    <div class="cards" id="statsCards"></div>
+    <section class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total de Contas</div>
+        <div class="stat-value" id="stTotal">0</div>
+        <div class="stat-sub" id="stSyncLast">Sem sync ainda</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Estoque (Livres)</div>
+        <div class="stat-value" id="stEstoque" style="color: var(--stock);">0</div>
+        <div class="stat-sub">Prontas p/ puxar na VM</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Upando</div>
+        <div class="stat-value" id="stUpando" style="color: var(--accent);">0</div>
+        <div class="stat-sub">Em progresso na VM</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Prontas p/ Venda</div>
+        <div class="stat-value" id="stPronta" style="color: var(--ok);">0</div>
+        <div class="stat-sub" id="stAnunciada">0 anunciadas</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Vendidas</div>
+        <div class="stat-value" id="stVendida" style="color: #94a3b8;">0</div>
+        <div class="stat-sub">Histórico salvo</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Frutas Míticas</div>
+        <div class="stat-value" id="stMythFruits" style="color: var(--myth);">0</div>
+        <div class="stat-sub" id="stWithMyth">0 contas com míticos</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Itens Míticos</div>
+        <div class="stat-value" id="stMythItems" style="color: var(--myth-item);">0</div>
+        <div class="stat-sub">Espadas / Armas / Acess.</div>
+      </div>
+    </section>
 
     <div class="inbox-bar">
       <div>
         <strong>Pasta automática de clones:</strong>
         <code id="inboxPath">carregando...</code>
-        <span class="muted" id="inboxRecent"></span>
+        <span class="subtitle" id="inboxRecent"></span>
       </div>
-      <div class="muted">Jogue arquivos <code>.txt</code> com <code>user:pass:cookie</code> lá dentro — após importar, vão para <code>importados/</code>.</div>
+      <div class="subtitle">Jogue arquivos <code>.txt</code> com <code>user:pass:cookie</code> lá dentro — após importar, vão para <code>importados/</code>.</div>
     </div>
 
-    <div class="toolbar">
-      <div class="tabs" id="statusTabs"></div>
-      <input id="searchInput" type="search" placeholder="Buscar username, VM, fruta, item, raça..." style="min-width:260px;flex:1" oninput="debouncedLoad()" />
-      <label class="muted" style="display:flex;align-items:center;gap:6px;cursor:pointer">
-        <input id="mythOnly" type="checkbox" onchange="loadAccounts()" /> Só com Míticas
-      </label>
-    </div>
+    <section class="toolbar">
+      <div class="toolbar-left">
+        <input class="input search-input" id="searchInput" type="search" placeholder="Buscar conta, VM, email, raça, estilo, fruta/item mítico..." />
+        <div class="tabs" id="statusTabs">
+          <button class="tab active" data-status="">Todas</button>
+          <button class="tab" data-status="estoque">Estoque</button>
+          <button class="tab" data-status="upando">Upando</button>
+          <button class="tab" data-status="pronta">Prontas</button>
+          <button class="tab" data-status="anunciada">Anunciadas</button>
+          <button class="tab" data-status="vendida">Vendidas</button>
+        </div>
+        <label class="check-pill">
+          <input type="checkbox" id="chkMythOnly" />
+          Só com míticos
+        </label>
+      </div>
+      <div class="toolbar-right">
+        <select class="select" id="sortSelect">
+          <option value="sync">Ordenar: Último Sync</option>
+          <option value="level">Ordenar: Maior Level</option>
+          <option value="myth">Ordenar: Mais Míticos</option>
+          <option value="name">Ordenar: Nome A-Z</option>
+        </select>
+      </div>
+    </section>
 
     <div class="table-wrap">
       <table>
+        <colgroup>
+          <col style="width: 24%;" />
+          <col style="width: 22%;" />
+          <col style="width: 21%;" />
+          <col style="width: 21%;" />
+          <col style="width: 12%;" />
+        </colgroup>
         <thead>
           <tr>
-            <th>Conta / VM</th>
-            <th>Status</th>
-            <th>Level / Sea</th>
-            <th>Raça &amp; Estilo</th>
-            <th>Fruta / Recursos</th>
-            <th>Míticas &amp; Lendárias</th>
-            <th>Credenciais</th>
-            <th>Ações</th>
+            <th>Conta &amp; Status</th>
+            <th>Level / Raça / Estilo</th>
+            <th>Frutas Míticas</th>
+            <th>Itens Míticos</th>
+            <th class="col-actions">Ações</th>
           </tr>
         </thead>
-        <tbody id="accountsBody">
-          <tr><td colspan="8" class="muted">Carregando...</td></tr>
+        <tbody id="accountsTbody">
+          <tr><td colspan="5" class="empty">Carregando contas...</td></tr>
         </tbody>
       </table>
     </div>
-  </main>
+  </div>
 
-  <!-- Modal Importar Lote -->
-  <div class="modal-bg" id="importModal">
+  <!-- Modal Criar / Editar Conta -->
+  <div class="modal-backdrop" id="accountModal">
     <div class="modal">
-      <h2>Importar Lote (user:pass:cookie)</h2>
-      <div class="field">
-        <label>Status inicial para contas novas</label>
-        <select id="importStatus">
-          <option value="estoque" selected>estoque (disponível para vsphone login --from-panel)</option>
-          <option value="upando">upando</option>
-          <option value="pronta">pronta</option>
-        </select>
+      <div class="modal-header">
+        <h2 id="modalTitle">Nova Conta</h2>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" class="btn btn-xs" id="btnCopyCombo">Copiar U:P:C</button>
+          <button type="button" class="btn btn-xs" id="btnCloseModal">Fechar</button>
+        </div>
       </div>
-      <div class="field">
-        <label>Cole as linhas (suporta user:pass:cookie, user:pass:email:email_pass:cookie ou JSON)</label>
-        <textarea id="importText" rows="10" class="mono" placeholder="Usuario1:Senha123:_|WARNING:-DO-NOT-SHARE-THIS.--..."></textarea>
-      </div>
-      <div class="modal-foot">
-        <button onclick="closeModal('importModal')">Cancelar</button>
-        <button class="primary" onclick="submitImport()">Importar</button>
-      </div>
+      <form id="accountForm">
+        <div class="modal-body">
+          <input type="hidden" id="fId" />
+
+          <div class="section-title">Credenciais da Conta (salvas apenas localmente no Mac)</div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="fUsername">Nome da Conta (Username Roblox) *</label>
+              <div class="field-row">
+                <input class="input mono" id="fUsername" required placeholder="Ex: Shodank7752" />
+                <button type="button" class="btn btn-xs" onclick="copyField('fUsername')">Copiar</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="fPassword">Senha da Conta</label>
+              <div class="field-row">
+                <input class="input mono" id="fPassword" type="password" placeholder="Senha Roblox" />
+                <button type="button" class="btn btn-xs" onclick="toggleReveal('fPassword', this)">Ver</button>
+                <button type="button" class="btn btn-xs" onclick="copyField('fPassword')">Copiar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label for="fEmail">Email da Conta</label>
+              <div class="field-row">
+                <input class="input mono" id="fEmail" type="text" placeholder="conta@dominio.com" />
+                <button type="button" class="btn btn-xs" onclick="copyField('fEmail')">Copiar</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="fEmailPassword">Senha do Email</label>
+              <div class="field-row">
+                <input class="input mono" id="fEmailPassword" type="password" placeholder="Senha do email" />
+                <button type="button" class="btn btn-xs" onclick="toggleReveal('fEmailPassword', this)">Ver</button>
+                <button type="button" class="btn btn-xs" onclick="copyField('fEmailPassword')">Copiar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="fCookies">Cookies da Conta (.ROBLOSECURITY)</label>
+            <div class="field-row">
+              <input class="input mono" id="fCookies" type="password" placeholder="_|WARNING:-DO-NOT-SHARE-THIS..." />
+              <button type="button" class="btn btn-xs" onclick="toggleReveal('fCookies', this)">Ver</button>
+              <button type="button" class="btn btn-xs" onclick="copyField('fCookies')">Copiar</button>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="field">
+              <label for="fStatus">Status Comercial</label>
+              <select class="select" id="fStatus">
+                <option value="estoque">Estoque</option>
+                <option value="upando">Upando</option>
+                <option value="pronta">Pronta p/ Venda</option>
+                <option value="anunciada">Anunciada</option>
+                <option value="vendida">Vendida</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="fVmLabel">Instância VSPhone (VM)</label>
+              <input class="input" id="fVmLabel" placeholder="Ex: VSPHONE_01" />
+            </div>
+            <div class="field">
+              <label for="fDevilFruit">Fruta Equipada</label>
+              <input class="input" id="fDevilFruit" placeholder="Auto via watchdog" />
+            </div>
+          </div>
+
+          <div class="section-title">Atributos Blox Fruits (atualizados automaticamente pelo Watchdog)</div>
+          <div class="grid-3">
+            <div class="field">
+              <label for="fLevel">Level</label>
+              <input class="input" id="fLevel" type="number" min="0" placeholder="Auto" />
+            </div>
+            <div class="field">
+              <label for="fRace">Raça</label>
+              <input class="input" id="fRace" placeholder="Ex: Human, Shark, Mink..." />
+            </div>
+            <div class="field">
+              <label for="fRaceStage">Evolução da Raça</label>
+              <select class="select" id="fRaceStage">
+                <option value="">Auto / —</option>
+                <option value="V1">V1</option>
+                <option value="V2">V2</option>
+                <option value="V3">V3</option>
+                <option value="V4">V4</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label for="fFightingStyle">Estilo de Luta</label>
+              <input class="input" id="fFightingStyle" placeholder="Ex: Godhuman, Electric Claw" />
+            </div>
+            <div class="field">
+              <label for="fFightingMastery">Maestria do Estilo</label>
+              <input class="input" id="fFightingMastery" type="number" min="0" max="600" placeholder="0-600" />
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label for="fMythFruits">Frutas Míticas (separadas por vírgula)</label>
+              <input class="input" id="fMythFruits" placeholder="Ex: Kitsune, Dough, Leopard" />
+            </div>
+            <div class="field">
+              <label for="fMythItems">Itens Míticos (separados por vírgula)</label>
+              <input class="input" id="fMythItems" placeholder="Ex: Hallow Scythe, Cursed Dual Katana" />
+            </div>
+          </div>
+
+          <div id="fExtraReadonly" class="sub-line" style="display:none;"></div>
+
+          <div class="field">
+            <label for="fNotes">Notas (preço alvo, gamepasses, anúncio, comprador)</label>
+            <textarea class="input" id="fNotes" placeholder="Observações livres..."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <div id="modalMeta" class="subtitle"></div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn" id="btnCancelModal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Salvar Conta</button>
+          </div>
+        </div>
+      </form>
     </div>
   </div>
 
-  <!-- Modal Criar/Editar Conta -->
-  <div class="modal-bg" id="accountModal">
-    <div class="modal">
-      <h2 id="accModalTitle">Nova Conta</h2>
-      <input type="hidden" id="accId" />
-      <div class="grid-2">
-        <div class="field"><label>Username *</label><input id="accUser" /></div>
-        <div class="field"><label>Senha</label><input id="accPass" /></div>
-        <div class="field"><label>Status</label>
-          <select id="accStatus">
-            <option value="estoque">estoque</option>
+  <!-- Modal Importação em Lote -->
+  <div class="modal-backdrop" id="importModal">
+    <div class="modal" style="max-width: 640px;">
+      <div class="modal-header">
+        <h2>Importar Contas em Lote</h2>
+        <button type="button" class="btn btn-xs" id="btnCloseImport">Fechar</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="importStatus">Status inicial para contas novas</label>
+          <select class="select" id="importStatus">
+            <option value="estoque" selected>estoque (disponível para vsphone login --from-panel)</option>
             <option value="upando">upando</option>
             <option value="pronta">pronta</option>
-            <option value="anunciada">anunciada</option>
-            <option value="vendida">vendida</option>
           </select>
         </div>
-        <div class="field"><label>VM Label</label><input id="accVm" placeholder="VSPHONE_01" /></div>
-        <div class="field"><label>E-mail (opcional)</label><input id="accEmail" /></div>
-        <div class="field"><label>Senha E-mail (opcional)</label><input id="accEmailPass" /></div>
+        <div class="subtitle">
+          Cole uma conta por linha usando <code>:</code>, <code>|</code> ou <code>;</code> como separador:<br />
+          <code>usuario:senha:cookie</code> ou <code>usuario:senha:email:senha_email:cookie</code>. Contas já existentes mantêm a telemetria do watchdog e atualizam apenas os campos informados.
+        </div>
+        <textarea class="input mono" id="importText" style="min-height: 180px;" placeholder="Usuario1:Senha123:_|WARNING:-DO-NOT-SHARE-THIS.--..."></textarea>
+        <div id="importResult" class="subtitle"></div>
       </div>
-      <div class="field"><label>Cookie .ROBLOSECURITY</label><textarea id="accCookie" rows="3" class="mono"></textarea></div>
-      <div class="field"><label>Notas</label><textarea id="accNotes" rows="2"></textarea></div>
-      <div class="modal-foot">
-        <button onclick="closeModal('accountModal')">Cancelar</button>
-        <button class="primary" onclick="saveAccount()">Salvar</button>
+      <div class="modal-footer">
+        <span class="subtitle">Também aceita array JSON.</span>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn" id="btnCancelImport">Fechar</button>
+          <button type="button" class="btn btn-primary" id="btnRunImport">Importar</button>
+        </div>
       </div>
     </div>
   </div>
@@ -310,239 +795,607 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const STATUS_LIST = ['', 'estoque', 'upando', 'pronta', 'anunciada', 'vendida'];
-    const STATUS_LABEL = { '': 'Todos', estoque: 'Estoque', upando: 'Upando', pronta: 'Pronta', anunciada: 'Anunciada', vendida: 'Vendida' };
-    let activeStatus = '';
-    let accountsCache = [];
-    let searchTimer = null;
+    const state = {
+      accounts: [],
+      stats: null,
+      statusFilter: '',
+      search: '',
+      onlyMyth: false,
+      sortBy: 'sync',
+      modalOpen: false,
+    };
 
-    function esc(s) {
-      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
-    function fmtInt(n) {
-      if (n === null || n === undefined || n === '') return '-';
-      return Number(n).toLocaleString('pt-BR');
+
+    function fmtNum(n) {
+      if (n == null || n === '') return '-';
+      const num = Number(n);
+      if (!Number.isFinite(num)) return '-';
+      return Math.round(num).toLocaleString('pt-BR');
     }
-    function toast(msg) {
-      const el = document.getElementById('toast');
+
+    function fmtAgo(iso) {
+      if (!iso) return 'nunca sincronizada';
+      const ts = Date.parse(iso);
+      if (!Number.isFinite(ts)) return iso;
+      const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (diffSec < 60) return `há ${diffSec}s`;
+      if (diffSec < 3600) return `há ${Math.floor(diffSec / 60)}min`;
+      if (diffSec < 86400) return `há ${Math.floor(diffSec / 3600)}h`;
+      return `há ${Math.floor(diffSec / 86400)}d`;
+    }
+
+    function isRecentSync(iso) {
+      if (!iso) return false;
+      const ts = Date.parse(iso);
+      return Number.isFinite(ts) && (Date.now() - ts) < 180000;
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = $('toast');
       el.textContent = msg;
       el.classList.add('show');
-      clearTimeout(toast._t);
-      toast._t = setTimeout(() => el.classList.remove('show'), 3200);
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
     }
+
+    async function copyText(text, label) {
+      if (!text) {
+        showToast(`${label} está vazio.`);
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(`${label} copiado!`);
+      } catch (_err) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(`${label} copiado!`);
+      }
+    }
+
+    window.copyField = (id) => {
+      const el = $(id);
+      copyText(el ? el.value : '', 'Campo');
+    };
+
+    window.toggleReveal = (id, btn) => {
+      const el = $(id);
+      if (!el) return;
+      if (el.type === 'password') {
+        el.type = 'text';
+        btn.textContent = 'Ocultar';
+      } else {
+        el.type = 'password';
+        btn.textContent = 'Ver';
+      }
+    };
+
     async function api(path, opts = {}) {
       const res = await fetch(path, {
         headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
         ...opts,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+      const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+      if (!res.ok || data.ok === false) {
+        throw new Error(data.error || `Erro HTTP ${res.status}`);
+      }
       return data;
     }
-    function renderTabs(stats) {
-      const by = (stats && stats.by_status) || {};
-      const html = STATUS_LIST.map(st => {
-        const cnt = st ? (by[st] || 0) : (stats ? stats.total : 0);
-        const cls = st === activeStatus ? 'tab active' : 'tab';
-        return `<button class="${cls}" onclick="setStatus('${st}')">${STATUS_LABEL[st]} (${cnt})</button>`;
-      }).join('');
-      document.getElementById('statusTabs').innerHTML = html;
-    }
-    function renderStats(stats) {
-      const by = stats.by_status || {};
-      const cards = [
-        ['Total de Contas', stats.total || 0],
-        ['Estoque (Livres)', by.estoque || 0],
-        ['Upando', by.upando || 0],
-        ['Prontas', by.pronta || 0],
-        ['Com Míticas', stats.with_mythical || 0],
-        ['Maior Level', stats.max_level || '-'],
-      ];
-      document.getElementById('statsCards').innerHTML = cards.map(([k, v]) =>
-        `<div class="card"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`
-      ).join('');
-    }
-    function renderInbox(inbox) {
-      if (!inbox) return;
-      document.getElementById('inboxPath').textContent = inbox.watch_dir || 'panel/importar_clones';
-      const rec = inbox.recent || [];
-      const pending = (inbox.pending_files || []).length;
-      if (rec.length > 0) {
-        const last = rec[0];
-        document.getElementById('inboxRecent').textContent =
-          ` · Último: ${last.file} (+${last.created} novas, ${last.updated} atualizadas)` +
-          (pending ? ` · ${pending} pendente(s)` : '');
-      } else {
-        document.getElementById('inboxRecent').textContent = pending ? ` · ${pending} pendente(s)` : ' · Nenhum .txt importado ainda';
+
+    const WARDROBE_CATEGORY_TOKENS = [
+      'wardrobe', 'skin', 'cosmetic', 'chromatic', 'aura', 'haki',
+      'emote', 'title', 'boat', 'outfit', 'vanity', 'clothing',
+      'avatar', 'decal', 'banner', 'trail', 'effect', 'scroll',
+      'enchant', 'recipe', 'potion', 'consumable', 'gamepass',
+      'bundle', 'crate', 'box', 'color', 'colour',
+    ];
+
+    const WARDROBE_EXACT_NAMES = new Set([
+      'pure red', 'snow white', 'winter sky', 'rainbow savior',
+      'summer sky', 'orange soda', 'yellow sunshine', 'green lizard',
+      'blue jeans', 'plump purple', 'hot pink', 'fiery rose',
+      'absolute zero', 'heat wave', 'slimy green', 'bright yellow',
+      'pink pig', 'red head', 'light pink', 'pure gold',
+      'crimson kitsune', 'galaxy empyrean kitsune', 'galaxy empyrean',
+      'ember dragon', 'eclipse', 'parrot eagle',
+      'arcsteel magnet', 'runic fiend',
+    ]);
+
+    const WARDROBE_NAME_PATTERNS = [
+      ' skin', 'skin ', 'wardrobe', 'chromatic', 'aura color',
+      'haki color', 'boat skin', 'cosmetic',
+    ];
+
+    const NON_GEAR_CATEGORIES = new Set([
+      'material', 'materials', 'other', 'fruit', 'fruits',
+      'wardrobe', 'skin', 'skins', 'cosmetic', 'cosmetics',
+      'chromatic', 'aura', 'haki', 'boat', 'emote', 'title',
+      'outfit', 'vanity', 'clothing', 'avatar',
+    ]);
+
+    const KNOWN_MATERIAL_NAMES = new Set([
+      'nightmare catcher', 'mirror fractal', 'leviathan heart', 'dragon egg',
+      'dark fragment', 'volt capsule', 'bones', 'ectoplasm', 'alucard fragment',
+      'demonic wisp', 'conjured cocoa', 'dragon scale', 'mini tusk', 'mystic droplet',
+      'radioactive material', 'vampire fang', 'meteorite', 'magma ore', 'scrap metal',
+      'leather', 'angel wings', 'fish tail', 'gunpowder', "fool's gold", 'shark tooth',
+      'terror eyes', 'mutant tooth', 'electric wings', 'leviathan scale', 'blazing ember',
+      'dinosaur bones', 'heart of leviathan',
+    ]);
+
+    function isWardrobeOrCosmeticItem(name, info) {
+      const cat = String((info && info.category) || '').trim().toLowerCase();
+      if (cat && WARDROBE_CATEGORY_TOKENS.some((tok) => cat.includes(tok))) {
+        return true;
       }
+      const normName = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      if (!normName) return true;
+      if (WARDROBE_EXACT_NAMES.has(normName)) return true;
+      if (WARDROBE_NAME_PATTERNS.some((pat) => normName.includes(pat))) return true;
+      return false;
     }
-    function formatItems(mapObj, cls) {
+
+    function filterPhysicalMythicalFruits(mapObj) {
+      const out = {};
+      Object.entries(mapObj || {}).forEach(([name, info]) => {
+        if (isWardrobeOrCosmeticItem(name, info)) return;
+        const srcs = Array.isArray(info && info.sources)
+          ? info.sources.map((s) => String(s).trim().toLowerCase()).filter(Boolean)
+          : [];
+        if (srcs.length && srcs.every((s) => s === 'equipped')) return;
+        out[name] = info;
+      });
+      return out;
+    }
+
+    function filterRealMythicalItems(mapObj) {
+      const out = {};
+      Object.entries(mapObj || {}).forEach(([name, info]) => {
+        if (isWardrobeOrCosmeticItem(name, info)) return;
+        const cat = String((info && info.category) || '').trim().toLowerCase();
+        if (NON_GEAR_CATEGORIES.has(cat)) return;
+        const normName = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (KNOWN_MATERIAL_NAMES.has(normName)) return;
+        out[name] = info;
+      });
+      return out;
+    }
+
+    function formatRaceDisplay(acc) {
+      if (!acc) return '—';
+      if (acc.race_display) return acc.race_display;
+      const race = String(acc.race || '').trim();
+      const stage = String(acc.race_stage || '').trim().toUpperCase();
+      if (!race) return '—';
+      if (stage && !new RegExp(`\\b${stage}\\b`, 'i').test(race)) {
+        return `${race} ${stage}`;
+      }
+      return race;
+    }
+
+    function sortAccounts(list) {
+      const copy = [...list];
+      if (state.sortBy === 'level') {
+        copy.sort((a, b) => (b.level ?? -1) - (a.level ?? -1) || a.username.localeCompare(b.username));
+      } else if (state.sortBy === 'myth') {
+        const countMyth = (acc) =>
+          Object.keys(filterPhysicalMythicalFruits(acc.mythical_fruits)).length
+          + Object.keys(filterRealMythicalItems(acc.mythical_items)).length;
+        copy.sort((a, b) => (countMyth(b) - countMyth(a)) || (b.level ?? -1) - (a.level ?? -1));
+      } else if (state.sortBy === 'name') {
+        copy.sort((a, b) => a.username.localeCompare(b.username));
+      } else {
+        copy.sort((a, b) => (b.last_sync_at || '').localeCompare(a.last_sync_at || '') || (b.level ?? -1) - (a.level ?? -1));
+      }
+      return copy;
+    }
+
+    function formatItemPills(mapObj, cls, icon) {
       const entries = Object.entries(mapObj || {});
       if (!entries.length) return '';
       return entries.map(([name, info]) => {
         const cnt = info && info.count > 1 ? ` x${info.count}` : '';
-        const m = info && info.mastery ? ` (${info.mastery})` : '';
-        return `<span class="pill ${cls}">${esc(name)}${cnt}${m}</span>`;
+        const mast = info && info.mastery ? ` (M.${info.mastery})` : '';
+        const src = info && info.sources ? `Fonte: ${info.sources.join(', ')}` : '';
+        return `<span class="badge ${cls}" title="${escapeHtml(src)}">${icon} ${escapeHtml(name)}${escapeHtml(cnt)}${escapeHtml(mast)}</span>`;
       }).join('');
     }
-    function renderTable(accounts) {
-      accountsCache = accounts;
-      const tbody = document.getElementById('accountsBody');
-      if (!accounts.length) {
-        tbody.innerHTML = '<tr><td colspan="8" class="muted">Nenhuma conta encontrada.</td></tr>';
+
+    function renderStats(stats) {
+      if (!stats) return;
+      const total = stats.total_accounts ?? stats.total ?? 0;
+      const by = stats.by_status || {};
+      const withMyth = stats.accounts_with_mythicals ?? stats.with_mythical ?? 0;
+
+      $('stTotal').textContent = total;
+      $('stEstoque').textContent = by.estoque ?? 0;
+      $('stUpando').textContent = by.upando ?? 0;
+      $('stPronta').textContent = by.pronta ?? 0;
+      $('stAnunciada').textContent = `${by.anunciada ?? 0} anunciadas`;
+      $('stVendida').textContent = by.vendida ?? 0;
+      $('stMythFruits').textContent = stats.total_mythical_fruits ?? 0;
+      $('stMythItems').textContent = stats.total_mythical_items ?? 0;
+      $('stWithMyth').textContent = `${withMyth} contas com míticos`;
+      $('stSyncLast').textContent = stats.last_sync_at ? `Último sync ${fmtAgo(stats.last_sync_at)}` : 'Sem sync ainda';
+    }
+
+    function renderInbox(inbox) {
+      if (!inbox) return;
+      $('inboxPath').textContent = inbox.watch_dir || 'panel/importar_clones';
+      const rec = inbox.recent || [];
+      const pending = (inbox.pending_files || []).length;
+      if (rec.length > 0) {
+        const last = rec[0];
+        $('inboxRecent').textContent =
+          ` · Último: ${last.file} (+${last.created} novas, ${last.updated} atualizadas)`
+          + (pending ? ` · ${pending} pendente(s)` : '');
+      } else {
+        $('inboxRecent').textContent = pending ? ` · ${pending} pendente(s)` : ' · Nenhum .txt importado ainda';
+      }
+    }
+
+    function renderTable() {
+      const tbody = $('accountsTbody');
+      const list = sortAccounts(state.accounts);
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="empty">Nenhuma conta encontrada. Clique em <strong>+ Nova Conta</strong>, jogue um <code>.txt</code> em <code>importar_clones/</code> ou aguarde o sync automático do Watchdog.</td></tr>`;
         return;
       }
-      tbody.innerHTML = accounts.map(a => {
-        const mythHtml = formatItems(a.mythical_fruits, 'myth') + formatItems(a.mythical_items, 'myth');
-        const legHtml = formatItems(a.legendary_items, 'leg');
-        const syncTxt = a.last_sync_at ? `Sync: ${a.last_sync_at.slice(11, 19)}` : 'Sem sync';
-        const credInfo = [
-          a.has_password ? 'Senha ✓' : 'Senha ✗',
-          a.has_cookies ? 'Cookie ✓' : 'Cookie ✗',
-          a.has_email ? 'Email ✓' : '',
-        ].filter(Boolean).join(' · ');
-        return `<tr>
-          <td>
-            <strong>${esc(a.username)}</strong>
-            <div class="muted">${esc(a.vm_label || 'Sem VM')} · ${esc(a.watchdog_state || '-')}</div>
-            <div class="muted">${esc(syncTxt)}</div>
-          </td>
-          <td><span class="badge st-${esc(a.status)}">${esc(a.status)}</span></td>
-          <td>
-            <strong>Lv ${esc(a.level ?? '-')}</strong>
-            <div class="muted">${esc(a.sea || '-')}</div>
-          </td>
-          <td>
-            <div>${esc(a.race_display || a.race || '-')}</div>
-            <div class="muted">${esc(a.fighting_style || '-')}${a.fighting_style_mastery ? ' (' + a.fighting_style_mastery + ')' : ''}</div>
-          </td>
-          <td>
-            <div>${esc(a.devil_fruit || '-')}</div>
-            <div class="muted">Beli: ${fmtInt(a.beli)} · Frags: ${fmtInt(a.fragments)}</div>
-          </td>
-          <td>${mythHtml || legHtml ? mythHtml + legHtml : '<span class="muted">-</span>'}</td>
-          <td>
-            <div class="muted">${esc(credInfo)}</div>
-            <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
-              <button class="sm" onclick="copyCombo(${a.id})">Copiar U:P:C</button>
-              <button class="sm" onclick="copyCookie(${a.id})">Cookie</button>
-            </div>
-          </td>
-          <td>
-            <div style="display:flex;gap:4px;flex-wrap:wrap">
-              <button class="sm" onclick="openAccountModal(${a.id})">Editar</button>
-              <button class="sm danger" onclick="deleteAccount(${a.id}, '${esc(a.username)}')">Apagar</button>
-            </div>
-          </td>
-        </tr>`;
+
+      tbody.innerHTML = list.map((acc) => {
+        const live = isRecentSync(acc.last_sync_at);
+        const syncBadge = acc.last_sync_at
+          ? `<span class="badge ${live ? 'b-live' : 'b-stale'}" title="${escapeHtml(acc.last_sync_at)}">${escapeHtml(acc.watchdog_state || 'sync')} · ${escapeHtml(fmtAgo(acc.last_sync_at))}</span>`
+          : `<span class="badge b-miss">manual</span>`;
+        const vmBadge = acc.vm_label
+          ? `<span class="badge b-vm">${escapeHtml(acc.vm_label)}</span>`
+          : '';
+
+        const raceDisplay = formatRaceDisplay(acc);
+        const styleTxt = acc.fighting_style
+          ? `${escapeHtml(acc.fighting_style)}${acc.fighting_style_mastery != null ? ` <span style="color:var(--accent)">(${acc.fighting_style_mastery})</span>` : ''}`
+          : '<span style="color:var(--muted)">—</span>';
+
+        const filteredFruits = filterPhysicalMythicalFruits(acc.mythical_fruits);
+        const filteredItems = filterRealMythicalItems(acc.mythical_items);
+        const mfPills = formatItemPills(filteredFruits, 'b-myth-fruit', '🍎');
+        const miPills = formatItemPills(filteredItems, 'b-myth-item', '⚔️');
+
+        const fruitsHtml = mfPills
+          ? `<div class="pills">${mfPills}</div>`
+          : `<span style="color:var(--muted); font-size:12px;">—</span>`;
+
+        const itemsHtml = miPills
+          ? `<div class="pills">${miPills}</div>`
+          : `<span style="color:var(--muted); font-size:12px;">—</span>`;
+
+        return `
+          <tr>
+            <td>
+              <div class="acc-name">${escapeHtml(acc.username)} ${vmBadge}</div>
+              <div class="acc-meta">
+                <select class="status-select b-${escapeHtml(acc.status)}" data-quick-status="${acc.id}">
+                  <option value="estoque" ${acc.status === 'estoque' ? 'selected' : ''}>Estoque</option>
+                  <option value="upando" ${acc.status === 'upando' ? 'selected' : ''}>Upando</option>
+                  <option value="pronta" ${acc.status === 'pronta' ? 'selected' : ''}>Pronta</option>
+                  <option value="anunciada" ${acc.status === 'anunciada' ? 'selected' : ''}>Anunciada</option>
+                  <option value="vendida" ${acc.status === 'vendida' ? 'selected' : ''}>Vendida</option>
+                </select>
+                ${syncBadge}
+              </div>
+              ${acc.notes ? `<div class="sub-line" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(acc.notes)}">📝 ${escapeHtml(acc.notes)}</div>` : ''}
+            </td>
+            <td>
+              <div class="lvl-big">Lv ${acc.level != null ? fmtNum(acc.level) : '—'}</div>
+              <div class="sub-line">Raça: <strong>${escapeHtml(raceDisplay)}</strong>${acc.devil_fruit ? ` · Fruta: <strong>${escapeHtml(acc.devil_fruit)}</strong>` : ''}</div>
+              <div class="sub-line">Estilo: <strong>${styleTxt}</strong></div>
+            </td>
+            <td>${fruitsHtml}</td>
+            <td>${itemsHtml}</td>
+            <td class="col-actions">
+              <div class="actions-cell">
+                <button class="btn btn-xs" data-edit="${acc.id}">Editar / Ver</button>
+                <button class="btn btn-xs btn-danger" data-del="${acc.id}">Excluir</button>
+              </div>
+            </td>
+          </tr>
+        `;
       }).join('');
+
+      bindRowActions();
     }
-    function setStatus(st) { activeStatus = st; loadAccounts(); }
-    function debouncedLoad() { clearTimeout(searchTimer); searchTimer = setTimeout(loadAccounts, 200); }
+
+    function findAccount(id) {
+      return state.accounts.find((a) => Number(a.id) === Number(id));
+    }
+
+    function bindRowActions() {
+      document.querySelectorAll('[data-quick-status]').forEach((sel) => {
+        sel.onchange = async () => {
+          const id = Number(sel.dataset.quickStatus);
+          try {
+            await api(`/api/accounts/${id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ status: sel.value }),
+            });
+            showToast('Status atualizado!');
+            await loadAccounts();
+          } catch (err) {
+            showToast(err.message);
+          }
+        };
+      });
+
+      document.querySelectorAll('[data-edit]').forEach((btn) => {
+        btn.onclick = () => {
+          const acc = findAccount(btn.dataset.edit);
+          if (acc) openAccountModal(acc);
+        };
+      });
+
+      document.querySelectorAll('[data-del]').forEach((btn) => {
+        btn.onclick = async () => {
+          const acc = findAccount(btn.dataset.del);
+          if (!acc) return;
+          if (!confirm(`Excluir a conta "${acc.username}" do painel? Essa ação não pode ser desfeita.`)) return;
+          try {
+            await api(`/api/accounts/${acc.id}`, { method: 'DELETE' });
+            showToast(`Conta ${acc.username} removida.`);
+            await loadAccounts();
+          } catch (err) {
+            showToast(err.message);
+          }
+        };
+      });
+    }
+
     async function loadAccounts() {
-      const q = document.getElementById('searchInput').value.trim();
-      const myth = document.getElementById('mythOnly').checked ? '1' : '';
-      const params = new URLSearchParams();
-      if (activeStatus) params.set('status', activeStatus);
-      if (q) params.set('q', q);
-      if (myth) params.set('mythical', '1');
-      const data = await api('/api/accounts?' + params.toString());
-      renderStats(data.stats);
-      renderTabs(data.stats);
-      renderTable(data.accounts);
+      const qs = new URLSearchParams();
+      if (state.statusFilter) qs.set('status', state.statusFilter);
+      if (state.search.trim()) qs.set('q', state.search.trim());
+      if (state.onlyMyth) qs.set('mythical', '1');
+      try {
+        const data = await api('/api/accounts?' + qs.toString());
+        state.accounts = data.accounts || [];
+        state.stats = data.stats || null;
+        $('liveDot').style.background = 'var(--ok)';
+        $('liveDot').style.boxShadow = '0 0 12px var(--ok)';
+        renderStats(state.stats);
+        renderTable();
+      } catch (err) {
+        $('liveDot').style.background = 'var(--myth)';
+        $('liveDot').style.boxShadow = '0 0 12px var(--myth)';
+        showToast(`Falha ao carregar: ${err.message}`);
+      }
     }
+
     async function loadInbox() {
-      const data = await api('/api/inbox/status');
-      renderInbox(data.inbox);
+      try {
+        const data = await api('/api/inbox/status');
+        renderInbox(data.inbox);
+      } catch (_err) {
+        // Silencioso no polling periódico
+      }
     }
-    async function refreshAll() {
-      try { await Promise.all([loadAccounts(), loadInbox()]); } catch (e) { toast('Erro: ' + e.message); }
-    }
+
     async function scanInbox() {
       try {
         const res = await api('/api/inbox/scan', { method: 'POST', body: '{}' });
         renderInbox(res.inbox);
         await loadAccounts();
         const n = (res.results || []).length;
-        toast(n ? `${n} arquivo(s) .txt importado(s) e movido(s) para importados/` : 'Nenhum arquivo .txt pendente na pasta.');
-      } catch (e) { toast('Erro ao escanear: ' + e.message); }
+        showToast(n ? `${n} arquivo(s) .txt importado(s) e movido(s) para importados/` : 'Nenhum arquivo .txt pendente na pasta.');
+      } catch (err) {
+        showToast(`Erro ao escanear: ${err.message}`);
+      }
     }
-    async function copyText(txt, label) {
-      if (!txt) { toast(label + ' vazio.'); return; }
-      await navigator.clipboard.writeText(txt);
-      toast(label + ' copiado!');
+
+    function resetPasswordTypes() {
+      ['fPassword', 'fEmailPassword', 'fCookies'].forEach((id) => {
+        const el = $(id);
+        if (el) el.type = 'password';
+      });
+      document.querySelectorAll('#accountModal button').forEach((b) => {
+        if (b.textContent === 'Ocultar') b.textContent = 'Ver';
+      });
     }
-    function copyCombo(id) {
-      const a = accountsCache.find(x => x.id === id);
-      if (!a) return;
-      const parts = [a.username, a.password || '', a.cookies || ''].filter((v, i) => i < 2 || v);
-      copyText(parts.join(':'), 'user:pass:cookie');
+
+    function openAccountModal(acc = null) {
+      resetPasswordTypes();
+      state.modalOpen = true;
+      $('fId').value = acc ? acc.id : '';
+      $('modalTitle').textContent = acc ? `Editar Conta — ${acc.username}` : 'Nova Conta';
+      $('fUsername').value = acc ? acc.username : '';
+      $('fPassword').value = acc ? (acc.password || '') : '';
+      $('fEmail').value = acc ? (acc.email || '') : '';
+      $('fEmailPassword').value = acc ? (acc.email_password || '') : '';
+      $('fCookies').value = acc ? (acc.cookies || '') : '';
+      $('fStatus').value = acc ? (acc.status || 'estoque') : 'estoque';
+      $('fVmLabel').value = acc ? (acc.vm_label || '') : '';
+      $('fDevilFruit').value = acc ? (acc.devil_fruit || '') : '';
+      $('fLevel').value = acc && acc.level != null ? acc.level : '';
+      $('fRace').value = acc ? (acc.race || '') : '';
+      $('fRaceStage').value = acc ? (acc.race_stage || '') : '';
+      $('fFightingStyle').value = acc ? (acc.fighting_style || '') : '';
+      $('fFightingMastery').value = acc && acc.fighting_style_mastery != null ? acc.fighting_style_mastery : '';
+      $('fMythFruits').value = acc ? Object.keys(filterPhysicalMythicalFruits(acc.mythical_fruits)).join(', ') : '';
+      $('fMythItems').value = acc ? Object.keys(filterRealMythicalItems(acc.mythical_items)).join(', ') : '';
+      $('fNotes').value = acc ? (acc.notes || '') : '';
+
+      const extraEl = $('fExtraReadonly');
+      if (acc && acc.bounty != null) {
+        extraEl.textContent = `Bounty: ${fmtNum(acc.bounty)}`;
+        extraEl.style.display = 'block';
+      } else {
+        extraEl.style.display = 'none';
+      }
+
+      $('modalMeta').textContent = acc && acc.last_sync_at
+        ? `Último sync automático: ${acc.last_sync_at} (${acc.inventory_source || 'telemetria'})`
+        : 'Preencha o username igual ao Roblox para o watchdog sincronizar automaticamente.';
+
+      $('accountModal').classList.add('open');
+      setTimeout(() => $('fUsername').focus(), 40);
     }
-    function copyCookie(id) {
-      const a = accountsCache.find(x => x.id === id);
-      if (!a) return;
-      copyText(a.cookies || '', 'Cookie');
+
+    function closeAccountModal() {
+      state.modalOpen = false;
+      $('accountModal').classList.remove('open');
     }
-    function openImportModal() {
-      document.getElementById('importText').value = '';
-      document.getElementById('importModal').classList.add('open');
+
+    function parseCsvNames(text, prevMap) {
+      const names = (text || '').split(',').map((s) => s.trim()).filter(Boolean);
+      const out = {};
+      const prevLower = {};
+      Object.entries(prevMap || {}).forEach(([k, v]) => { prevLower[k.toLowerCase()] = v; });
+      names.forEach((n) => {
+        out[n] = prevLower[n.toLowerCase()] ? { ...prevLower[n.toLowerCase()] } : { count: 1, sources: ['manual'] };
+      });
+      return out;
     }
-    function openAccountModal(id = null) {
-      const a = id ? accountsCache.find(x => x.id === id) : null;
-      document.getElementById('accModalTitle').textContent = a ? `Editar ${a.username}` : 'Nova Conta';
-      document.getElementById('accId').value = a ? a.id : '';
-      document.getElementById('accUser').value = a ? a.username : '';
-      document.getElementById('accPass').value = a ? (a.password || '') : '';
-      document.getElementById('accStatus').value = a ? a.status : 'estoque';
-      document.getElementById('accVm').value = a ? (a.vm_label || '') : '';
-      document.getElementById('accEmail').value = a ? (a.email || '') : '';
-      document.getElementById('accEmailPass').value = a ? (a.email_password || '') : '';
-      document.getElementById('accCookie').value = a ? (a.cookies || '') : '';
-      document.getElementById('accNotes').value = a ? (a.notes || '') : '';
-      document.getElementById('accountModal').classList.add('open');
-    }
-    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
-    async function submitImport() {
-      const text = document.getElementById('importText').value;
-      const default_status = document.getElementById('importStatus').value;
-      if (!text.trim()) { toast('Cole pelo menos uma linha.'); return; }
-      try {
-        const res = await api('/api/import', { method: 'POST', body: JSON.stringify({ text, default_status }) });
-        closeModal('importModal');
-        await loadAccounts();
-        toast(`Importado: +${res.created} novas, ${res.updated} atualizadas, ${(res.errors || []).length} erros.`);
-      } catch (e) { toast('Erro: ' + e.message); }
-    }
-    async function saveAccount() {
-      const id = document.getElementById('accId').value;
+
+    $('btnCopyCombo').onclick = () => {
+      const u = $('fUsername').value.trim();
+      const p = $('fPassword').value;
+      const c = $('fCookies').value.trim();
+      const parts = [u, p, c].filter((v, i) => i < 2 || v);
+      copyText(u ? parts.join(':') : '', 'user:pass:cookie');
+    };
+
+    $('accountForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const id = $('fId').value;
+      const existing = id ? findAccount(id) : null;
       const payload = {
-        username: document.getElementById('accUser').value.trim(),
-        password: document.getElementById('accPass').value,
-        status: document.getElementById('accStatus').value,
-        vm_label: document.getElementById('accVm').value.trim(),
-        email: document.getElementById('accEmail').value.trim(),
-        email_password: document.getElementById('accEmailPass').value,
-        cookies: document.getElementById('accCookie').value.trim(),
-        notes: document.getElementById('accNotes').value.trim(),
+        username: $('fUsername').value.trim(),
+        password: $('fPassword').value,
+        email: $('fEmail').value.trim(),
+        email_password: $('fEmailPassword').value,
+        cookies: $('fCookies').value.trim(),
+        status: $('fStatus').value,
+        vm_label: $('fVmLabel').value.trim(),
+        devil_fruit: $('fDevilFruit').value.trim(),
+        level: $('fLevel').value !== '' ? Number($('fLevel').value) : null,
+        race: $('fRace').value.trim(),
+        race_stage: $('fRaceStage').value,
+        fighting_style: $('fFightingStyle').value.trim(),
+        fighting_style_mastery: $('fFightingMastery').value !== '' ? Number($('fFightingMastery').value) : null,
+        mythical_fruits: parseCsvNames($('fMythFruits').value, existing?.mythical_fruits),
+        mythical_items: parseCsvNames($('fMythItems').value, existing?.mythical_items),
+        notes: $('fNotes').value,
       };
       try {
-        if (id) await api(`/api/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
-        else await api('/api/accounts', { method: 'POST', body: JSON.stringify(payload) });
-        closeModal('accountModal');
+        if (id) {
+          await api(`/api/accounts/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+          showToast(`Conta ${payload.username} atualizada!`);
+        } else {
+          await api('/api/accounts', { method: 'POST', body: JSON.stringify(payload) });
+          showToast(`Conta ${payload.username} cadastrada!`);
+        }
+        closeAccountModal();
         await loadAccounts();
-        toast('Conta salva!');
-      } catch (e) { toast('Erro: ' + e.message); }
-    }
-    async function deleteAccount(id, uname) {
-      if (!confirm(`Apagar a conta "${uname}" do painel?`)) return;
+      } catch (err) {
+        showToast(err.message);
+      }
+    };
+
+    $('btnScanInbox').onclick = scanInbox;
+    $('btnNew').onclick = () => openAccountModal(null);
+    $('btnCloseModal').onclick = closeAccountModal;
+    $('btnCancelModal').onclick = closeAccountModal;
+    $('btnRefresh').onclick = () => {
+      loadAccounts();
+      loadInbox();
+    };
+
+    $('btnImport').onclick = () => {
+      state.modalOpen = true;
+      $('importResult').textContent = '';
+      $('importModal').classList.add('open');
+    };
+    const closeImport = () => {
+      state.modalOpen = false;
+      $('importModal').classList.remove('open');
+    };
+    $('btnCloseImport').onclick = closeImport;
+    $('btnCancelImport').onclick = closeImport;
+    $('btnRunImport').onclick = async () => {
+      const txt = $('importText').value;
+      const default_status = $('importStatus').value;
+      if (!txt.trim()) {
+        showToast('Cole pelo menos uma linha.');
+        return;
+      }
       try {
-        await api(`/api/accounts/${id}`, { method: 'DELETE' });
+        const res = await api('/api/import', {
+          method: 'POST',
+          body: JSON.stringify({ text: txt, default_status }),
+        });
+        $('importResult').textContent = `Importado: ${res.created} novas, ${res.updated} atualizadas${res.errors?.length ? `, ${res.errors.length} erros (${res.errors.slice(0, 3).join('; ')})` : ''}.`;
+        showToast(`Lote importado (${res.created} novas, ${res.updated} atualizadas)`);
+        if (!res.errors?.length) $('importText').value = '';
         await loadAccounts();
-        toast(`Conta ${uname} removida.`);
-      } catch (e) { toast('Erro: ' + e.message); }
-    }
-    refreshAll();
-    setInterval(refreshAll, 10000);
+      } catch (err) {
+        $('importResult').textContent = `Erro: ${err.message}`;
+      }
+    };
+
+    let searchDebounce = null;
+    $('searchInput').oninput = (e) => {
+      state.search = e.target.value;
+      clearTimeout(searchDebounce);
+      searchDebounce = setTimeout(loadAccounts, 160);
+    };
+
+    $('statusTabs').querySelectorAll('.tab').forEach((btn) => {
+      btn.onclick = () => {
+        $('statusTabs').querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.statusFilter = btn.dataset.status || '';
+        loadAccounts();
+      };
+    });
+
+    $('chkMythOnly').onchange = (e) => {
+      state.onlyMyth = e.target.checked;
+      loadAccounts();
+    };
+
+    $('sortSelect').onchange = (e) => {
+      state.sortBy = e.target.value;
+      renderTable();
+    };
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if ($('accountModal').classList.contains('open')) closeAccountModal();
+        if ($('importModal').classList.contains('open')) closeImport();
+      }
+    });
+
+    loadAccounts();
+    loadInbox();
+    setInterval(() => {
+      if (!state.modalOpen) {
+        loadAccounts();
+        loadInbox();
+      }
+    }, 10000);
   </script>
 </body>
 </html>

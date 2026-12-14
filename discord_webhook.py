@@ -30,7 +30,7 @@ COLOR_ERROR = 0xDC2626      # vermelho (falha)
 MYTHICAL_FRUITS = frozenset({
     'kitsune', 'dragon', 'east dragon', 'west dragon', 'dragon (east)', 'dragon (west)',
     'leopard', 'tiger', 'yeti', 'gas', 'dough', 't-rex', 'trex', 'mammoth',
-    'spirit', 'venom', 'shadow', 'control', 'gravity',
+    'spirit', 'venom', 'shadow', 'control', 'gravity', 'magnet',
 })
 
 LEGENDARY_FRUITS = frozenset({

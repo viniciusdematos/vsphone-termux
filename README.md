@@ -67,9 +67,17 @@ vsphone update                    # git pull --ff-only + atualiza Lua/FFlags + r
 
 ---
 
-## 4. Handoff manual no Mac quando houver verificação
+## 4. Press and Hold automático no Mac
 
-Este repositório **não inclui automação para resolver ou clicar em CAPTCHA/Press & Hold**. Quando o watchdog na VM detecta `challengedByGcs` / `CaptchaV2` nos logs do Roblox, ele chama `POST /api/mac_challenge/request` no Painel VSPhone do Mac (`:8788`). O servidor no Mac abre `/Applications/Roblox.app` com o cookie da conta, exibe uma notificação macOS para você concluir a verificação manualmente na tela, aguarda passivamente a confirmação de entrada nos logs do Roblox, fecha o Roblox no Mac e libera a VM para reabrir o Blox Fruits.
+Quando o watchdog na VM detecta `challengedByGcs` / `CaptchaV2` nos logs do Roblox, ele chama `POST /api/mac_challenge/request` no Painel VSPhone do Mac (`:8788`). O painel abre `/Applications/Roblox.app` com o cookie da conta e usa o mesmo helper nativo do projeto CONTROLE VSPHONE: captura da janela com ScreenCaptureKit, reconhecimento do botão com Vision e mouse HID via CoreGraphics. O helper mantém o botão pressionado e acompanha o preenchimento visual, com limite de 25 segundos por interação e até 3 tentativas. A confirmação de entrada continua dependendo dos logs do jogo; só então o Mac fecha e libera a VM para reabrir o Blox Fruits.
+
+No Mac, instale os Command Line Tools (`xcode-select --install`, caso ausentes) e execute na raiz do projeto:
+
+```bash
+python3 -m panel.challenge
+```
+
+O comando compila `panel/press_hold.swift` em `panel/data/native/press-hold` e consulta as permissões sem clicar na tela. Autorize **Acessibilidade** e **Gravação de Tela** em Ajustes do Sistema > Privacidade e Segurança para o aplicativo/terminal que executa o painel; reinicie esse aplicativo após conceder acesso. Se faltar permissão, o job informa a falha antes de limpar a sessão ou abrir o Roblox. As contas continuam sendo processadas uma por vez.
 
 ---
 

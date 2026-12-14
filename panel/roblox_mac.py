@@ -6,7 +6,7 @@ Verified against live macOS 26.5.2 /Applications/Roblox.app build 0.749.0.749142
 - Passive FLog watcher separating official Roblox from Opiumware and following
   Blox Fruits internal Sea teleports (e.g. 2753915549 -> 100117331123089).
 
-Game-entry confirmation is strictly passive/read-only (manual challenge resolution on screen).
+Game-entry confirmation is read-only; optional native challenge input is coordinated by the watcher.
 """
 from __future__ import annotations
 
@@ -320,7 +320,11 @@ def verify_cookie(
                 'display_name': data.get('displayName'),
                 'matches_expected_username': matches,
             }
-        return {'valid': False, 'http_status': resp.status, 'reason': 'cookie_invalid_or_expired'}
+        body_text = body.decode('utf-8', errors='replace')
+        reason = 'cookie_invalid_or_expired'
+        if resp.status == 403 and 'moderated' in body_text.lower():
+            reason = 'account_moderated_or_locked'
+        return {'valid': False, 'http_status': resp.status, 'reason': reason}
     finally:
         conn.close()
 
@@ -575,6 +579,7 @@ def wait_for_game_entry(
     discover_fn: Callable[..., Optional[Path]] = discover_official_log,
     sleep_fn: Callable[[float], None] = time.sleep,
     clock_fn: Callable[[], float] = time.monotonic,
+    challenge_controller: Optional[Any] = None,
 ) -> Dict[str, Any]:
     launch_ts = time.time() if started_at is None else float(started_at)
     deadline = clock_fn() + max(5.0, float(timeout_seconds))
@@ -584,7 +589,8 @@ def wait_for_game_entry(
     seg_key = None
     snap_since = full_since = None
 
-    notify_fn('Aguardando entrada no Blox Fruits (modo manual); o handoff dispara após confirmação nos logs...')
+    mode = 'Press and Hold automático ativo' if challenge_controller is not None else 'modo manual'
+    notify_fn(f'Aguardando entrada no Blox Fruits ({mode}); o handoff dispara após confirmação nos logs...')
 
     while True:
         now = clock_fn()
@@ -602,6 +608,8 @@ def wait_for_game_entry(
             if st.challenge_seen and not seen_challenge and not st.target_place_joined:
                 seen_challenge = True
                 notify_fn(
+                    'Indício de desafio nos logs; procurando o botão na janela do Roblox...'
+                    if challenge_controller is not None else
                     'Verificação detectada no Roblox do Mac — conclua manualmente na tela; '
                     'assim que entrar no jogo o Mac fecha e reabre na VM VSPhone.'
                 )
@@ -634,6 +642,7 @@ def wait_for_game_entry(
                         'teleport_count': st.teleport_count,
                         'challenge_seen': st.challenge_seen,
                         'log_file': rlog.name,
+                        'challenge_attempts': challenge_controller.attempts if challenge_controller is not None else 0,
                     }
                     _log_event(log_path, 'mac_game_entered', **rep)
                     return rep
@@ -647,4 +656,6 @@ def wait_for_game_entry(
             return {'entered': False, 'reason': 'roblox_exited_before_join', 'log_file': rlog.name if rlog else None}
         if now >= deadline:
             raise TimeoutError('Tempo esgotado aguardando o Blox Fruits entrar no Mac')
+        if challenge_controller is not None and not st.target_place_joined:
+            challenge_controller.poll(pids, deadline - now)
         sleep_fn(min(0.15, max(0.05, deadline - clock_fn())))

@@ -8,7 +8,7 @@ Monitora a instância do Roblox/Arceus X no VSPhone:
   escritas parciais de JSON e logs antigos de sessões anteriores (incluindo USAP pre-fork).
 - Sincroniza telemetria em tempo real com o painel no Mac (porta 8787 via Tailscale)
   e envia alertas de farm/status para o Discord Webhook.
-- Quando detecta desafio de verificação nos logs do Roblox, solicita o handoff manual
+- Quando detecta desafio de verificação nos logs do Roblox, solicita o handoff automático
   ao servidor do Mac (para conclusão na tela do Mac) e reabre o Blox Fruits na VM após a entrada.
 """
 from __future__ import annotations
@@ -17,15 +17,19 @@ import argparse
 from dataclasses import dataclass, field
 import datetime as dt
 import fcntl
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
+import re
 import signal
 import sys
 import time
 import traceback
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+import urllib.error
+import urllib.request
 
 import android_local
 import discord_webhook
@@ -107,6 +111,83 @@ def _write_json_atomic(path: Path, payload: Dict[str, Any]) -> None:
     tmp = path.with_suffix(path.suffix + '.tmp')
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str) + '\n', encoding='utf-8')
     os.replace(tmp, path)
+
+
+_RE_MISMATCH_ACTUAL = re.compile(r'Cookie pertence a\s+"([^"]+)"', re.I)
+
+
+def _cookie_fingerprint(cookie: Optional[str]) -> str:
+    clean = (cookie or '').strip()
+    if not clean:
+        return ''
+    return hashlib.sha256(clean.encode('utf-8', errors='replace')).hexdigest()
+
+
+def _verify_local_cookie_status(cookie: Optional[str], *, timeout: float = 8.0) -> Tuple[str, str]:
+    """Valida localmente `.ROBLOSECURITY` contra users.roblox.com.
+
+    Retorna `(status, detail)` onde `status` ∈ `{'missing', 'valid', 'invalid', 'moderated', 'unknown'}`.
+    """
+    clean = (cookie or '').strip()
+    if not clean:
+        return 'missing', 'Cookie .ROBLOSECURITY ausente no WebView (conta deslogada)'
+    req = urllib.request.Request(
+        'https://users.roblox.com/v1/users/authenticated',
+        headers={
+            'Cookie': f'.ROBLOSECURITY={clean}',
+            'Accept': 'application/json',
+            'User-Agent': 'Mozilla/5.0',
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = json.loads(resp.read().decode('utf-8', errors='replace'))
+        name = str(body.get('name') or '').strip() if isinstance(body, dict) else ''
+        return ('valid', name) if name else ('unknown', 'Resposta inesperada da API Roblox')
+    except urllib.error.HTTPError as err:
+        raw = ''
+        try:
+            raw = err.read().decode('utf-8', errors='replace')
+        except Exception:
+            raw = ''
+        low = raw.lower()
+        if err.code == 403 and 'moderated' in low:
+            return 'moderated', 'Conta moderada/bloqueada na Roblox (HTTP 403)'
+        if err.code in (401, 403):
+            detail = ''
+            try:
+                parsed = json.loads(raw)
+                errs = parsed.get('errors') if isinstance(parsed, dict) else None
+                if isinstance(errs, list) and errs and isinstance(errs[0], dict):
+                    code = errs[0].get('code')
+                    msg = str(errs[0].get('message') or '').strip()
+                    if code is not None or msg:
+                        detail = f' (code={code}: {msg})' if code is not None else f' ({msg})'
+            except Exception:
+                detail = ''
+            return 'invalid', f'Cookie .ROBLOSECURITY inválido ou expirado (HTTP {err.code}{detail})'
+        return 'unknown', f'HTTP {err.code}'
+    except Exception as err:
+        return 'unknown', str(err)
+
+
+def _classify_mac_auth_failure(error_code: str, error_msg: str) -> Optional[str]:
+    code = (error_code or '').strip().lower()
+    msg = (error_msg or '').strip().lower()
+    if code in ('cookie_invalid_or_expired', 'account_moderated_or_locked', 'cookie_username_mismatch'):
+        return code
+    if 'account_moderated_or_locked' in msg or 'bloqueada/moderada' in msg or 'accountlock' in msg:
+        return 'account_moderated_or_locked'
+    if 'cookie_invalid_or_expired' in msg or 'cookie inválido' in msg or 'cookie invalido' in msg:
+        return 'cookie_invalid_or_expired'
+    if 'cookie pertence a "' in msg and 'mas a conta espera' in msg:
+        return 'cookie_username_mismatch'
+    return None
+
+
+def _extract_mismatch_actual_username(error_msg: str) -> Optional[str]:
+    m = _RE_MISMATCH_ACTUAL.search(error_msg or '')
+    return m.group(1).strip() if m and m.group(1).strip() else None
 
 
 @dataclass(frozen=True)
@@ -459,6 +540,8 @@ def diff_progress(
             label = _INV_LABELS[bucket]
             prev_items = prev.inventory.get(bucket, {})
             curr_items = curr.inventory.get(bucket, {})
+            if panel_sync._is_polluted_gc_fruits(curr.inventory_source, bucket, curr_items):
+                continue
             for iname, cmetrics in sorted(curr_items.items()):
                 if iname not in prev_items:
                     cnt = cmetrics.get('count', 1.0)
@@ -492,12 +575,16 @@ def _advance_snapshot(prev: ProgressSnapshot, curr: ProgressSnapshot) -> Progres
     for tname, tvals in curr.tools.items():
         merged_tools[tname] = dict(tvals)
     inv_ok = curr.inventory_ok or prev.inventory_ok
+    prev_inv = prev.inventory
+    if prev.inventory_ok and panel_sync._is_polluted_gc_fruits(
+        prev.inventory_source, 'fruits', prev_inv.get('fruits') or {}
+    ):
+        prev_inv = {b: ({} if b == 'fruits' else dict(prev_inv.get(b) or {})) for b in _INV_BUCKETS}
     curr_inv = curr.inventory
-    if curr.inventory_ok and curr.inventory_source == 'gc_cache':
-        cf = curr_inv.get('fruits') or {}
-        low_cf = {str(k).strip().lower() for k in cf}
-        if len(cf) >= 70 or bool(low_cf & {'meme-meme', 'meme fruit', 'magnet-magnet', 'magnet fruit'}):
-            curr_inv = {b: ({} if b == 'fruits' else dict(curr_inv.get(b) or {})) for b in _INV_BUCKETS}
+    if curr.inventory_ok and panel_sync._is_polluted_gc_fruits(
+        curr.inventory_source, 'fruits', curr_inv.get('fruits') or {}
+    ):
+        curr_inv = {b: ({} if b == 'fruits' else dict(curr_inv.get(b) or {})) for b in _INV_BUCKETS}
 
     # commf_getInventory é autoritativo; gc_cache faz merge para resistir a oscilações parciais
     if curr.inventory_ok and curr.inventory_source == 'commf_getInventory':
@@ -510,7 +597,7 @@ def _advance_snapshot(prev: ProgressSnapshot, curr: ProgressSnapshot) -> Progres
             if bucket == 'fruits' and curr.inventory_source == 'commf_getInventoryFruits':
                 merged_b = {k: dict(v) for k, v in (curr_inv.get(bucket) or {}).items()}
             else:
-                merged_b = {k: dict(v) for k, v in prev.inventory.get(bucket, {}).items()}
+                merged_b = {k: dict(v) for k, v in prev_inv.get(bucket, {}).items()}
                 for iname, cmetrics in curr_inv.get(bucket, {}).items():
                     if iname in merged_b:
                         merged_m = dict(merged_b[iname])
@@ -525,8 +612,8 @@ def _advance_snapshot(prev: ProgressSnapshot, curr: ProgressSnapshot) -> Progres
         inv = curr_inv
         inv_cnt = sum(len(v) for v in inv.values())
     else:
-        inv = prev.inventory
-        inv_cnt = prev.inventory_count
+        inv = prev_inv
+        inv_cnt = sum(len(v) for v in inv.values())
     merged_leaderstats = dict(prev.leaderstats_numeric)
     for k, v in curr.leaderstats_numeric.items():
         if v > 0 or k not in merged_leaderstats:
@@ -639,6 +726,48 @@ class AccountWatcher:
 
         self.last_state: str = 'init'
         self.last_reason: str = 'inicializando'
+
+        self.auth_invalid: bool = False
+        self.auth_invalid_code: Optional[str] = None
+        self.auth_invalid_reason: Optional[str] = None
+        self.auth_invalid_since_mono: Optional[float] = None
+        self.auth_invalid_device_epoch: Optional[int] = None
+        self.auth_invalid_cookie_fp: Optional[str] = None
+
+    def mark_auth_invalid(
+        self,
+        now: float,
+        *,
+        error_code: str,
+        reason: str,
+        device_epoch: Optional[int] = None,
+        cookie_fp: Optional[str] = None,
+    ) -> None:
+        self.auth_invalid = True
+        self.auth_invalid_code = error_code
+        self.auth_invalid_reason = reason
+        self.auth_invalid_since_mono = now
+        self.auth_invalid_device_epoch = device_epoch
+        self.auth_invalid_cookie_fp = cookie_fp or ''
+        self.challenge_detected_mono = None
+        self.disconnect_first_seen_mono = None
+        self.last_state = 'auth_expired'
+        self.last_reason = reason
+
+    def clear_auth_invalid(self, now: float) -> None:
+        if not self.auth_invalid:
+            return
+        self.auth_invalid = False
+        self.auth_invalid_code = None
+        self.auth_invalid_reason = None
+        self.auth_invalid_since_mono = None
+        self.auth_invalid_device_epoch = None
+        self.auth_invalid_cookie_fp = None
+        self.consecutive_restarts = 0
+        self.consecutive_challenge_failures = 0
+        self.last_challenge_mono = -1e9
+        self.last_restart_mono = -1e9
+        self._reset_session(now)
 
     def _reset_session(self, now: float) -> None:
         self.session_started_mono = now
@@ -855,6 +984,24 @@ class AccountWatcher:
             else None
         )
         telem_alive = telem_fresh and hb_age is not None and hb_age < 45
+
+        if self.auth_invalid:
+            recovered_in_game = (
+                log_fresh
+                and log.in_game
+                and (
+                    self.auth_invalid_device_epoch is None
+                    or log.last_join_epoch is None
+                    or abs(probe.device_epoch - log.last_join_epoch) >= 86400
+                    or log.last_join_epoch > (self.auth_invalid_device_epoch + 1)
+                )
+            )
+            if recovered_in_game or telem_alive:
+                self.clear_auth_invalid(now)
+            else:
+                self.last_state = 'auth_expired'
+                self.last_reason = self.auth_invalid_reason or 'cookie_invalid_or_expired'
+                return EvaluationDecision(ACTION_NONE, 'auth_expired', self.last_reason)
 
         restart_cooldown = self.effective_restart_cooldown()
         restart_cooldown_elapsed = now - self.last_restart_mono
@@ -1331,6 +1478,7 @@ class TermuxWatchdogRunner:
         verbose: bool = False,
         root: Path = ROOT,
         mac_solve_fn: Optional[Any] = None,
+        cookie_verify_fn: Optional[Callable[[Optional[str]], Tuple[str, str]]] = None,
     ):
         self.config_path = config_path
         self.raw_cfg = load_config(config_path)
@@ -1341,6 +1489,7 @@ class TermuxWatchdogRunner:
         self.verbose = verbose
         self.root = root
         self._mac_solve_fn = mac_solve_fn
+        self._cookie_verify_fn = cookie_verify_fn or _verify_local_cookie_status
         self.log_path = root / 'data/watchdog_termux.log'
         self.status_path = root / 'data/watchdog_status.json'
         self.seen_state_path = root / 'data/webhook_seen_state.json'
@@ -1358,6 +1507,7 @@ class TermuxWatchdogRunner:
             for alias, acfg in self.accounts.items()
         }
         self._last_trim_mono: Dict[str, float] = {}
+        self._last_auth_recheck_mono: Dict[str, float] = {}
         self._last_visual_error_scan_mono: Dict[str, float] = {}
         self._last_logged_state: Dict[str, str] = {}
         self._last_heartbeat_log_mono: float = -1e9
@@ -1773,7 +1923,7 @@ class TermuxWatchdogRunner:
         username = str(acfg.get('username') or '').strip()
         vm_label = str(self.pscfg.vm_label or 'VSPHONE').strip()
         blox_url = str(acfg.get('blox_fruits_url') or 'https://www.roblox.com/games/start?placeId=2753915549')
-        self._say(alias, f'AÇÃO: {reason} — solicitando abertura manual no Roblox do Mac ({username})...')
+        self._say(alias, f'AÇÃO: {reason} — solicitando Press and Hold automático no Roblox do Mac ({username})...')
         log_event(
             self.log_path,
             'mac_challenge_requested',
@@ -1864,6 +2014,57 @@ class TermuxWatchdogRunner:
             )
             return {'action': ACTION_LOCAL_CHALLENGE, 'mode': 'manual_required', 'result': mac_res}
 
+        error_code = str(mac_res.get('error_code') or 'mac_handoff_failed')
+        error_msg = str(mac_res.get('error') or 'Falha no handoff do Mac')
+        auth_fail = _classify_mac_auth_failure(error_code, error_msg)
+
+        if auth_fail in ('cookie_invalid_or_expired', 'account_moderated_or_locked'):
+            watcher.record_challenge_attempt(time.monotonic(), solved=False)
+            self._pause_for_invalid_auth(
+                alias,
+                acfg,
+                watcher,
+                probe,
+                error_code=auth_fail,
+                reason=error_msg,
+                cookie_fp=_cookie_fingerprint(extracted_cookie),
+            )
+            self._shift_sibling_timers(alias, time.monotonic() - t0)
+            return {
+                'action': ACTION_NONE,
+                'mode': 'auth_expired',
+                'error_code': auth_fail,
+                'error': error_msg,
+                'challenge': mac_res,
+            }
+
+        if auth_fail == 'cookie_username_mismatch':
+            actual_user = _extract_mismatch_actual_username(error_msg)
+            if not actual_user:
+                try:
+                    actual_user = android_local.detect_logged_in_username(acfg)
+                except Exception:
+                    actual_user = None
+            if actual_user:
+                self._apply_username_change(alias, acfg, watcher, actual_user)
+            watcher.last_challenge_mono = -1e9
+            watcher.challenge_detected_mono = None
+            log_event(
+                self.log_path,
+                'mac_challenge_username_synced',
+                alias=alias,
+                previous_username=username,
+                username=actual_user or username,
+                error=error_msg,
+            )
+            self._say(
+                alias,
+                f'Divergência de conta no handoff ({error_msg}); username sincronizado para '
+                f'{actual_user or username} — nova tentativa no próximo ciclo sem force-stop.',
+            )
+            self._shift_sibling_timers(alias, time.monotonic() - t0)
+            return {'action': ACTION_NONE, 'mode': 'username_synced', 'challenge': mac_res}
+
         watcher.record_challenge_attempt(time.monotonic(), solved=False)
         log_event(
             self.log_path,
@@ -1871,14 +2072,14 @@ class TermuxWatchdogRunner:
             alias=alias,
             username=username,
             job_id=mac_res.get('job_id'),
-            error_code=mac_res.get('error_code'),
-            error=mac_res.get('error'),
+            error_code=error_code,
+            error=error_msg,
         )
         self.notifier.notify_watchdog_event(
             alias=alias,
             username=username or alias,
             event_title='⚠️ Handoff no Mac falhou — reiniciando VM',
-            reason=f'{mac_res.get("error_code")}: {mac_res.get("error")}',
+            reason=f'{error_code}: {error_msg}',
             severity='warn',
         )
         rep = android_local.relaunch_blox_fruits(acfg, workspace_dir=self.wcfg.workspace_dir)
@@ -1985,6 +2186,135 @@ class TermuxWatchdogRunner:
             return True
         return False
 
+    AUTH_RECHECK_INTERVAL_SECONDS = 15.0
+
+    def _pause_for_invalid_auth(
+        self,
+        alias: str,
+        acfg: Dict[str, Any],
+        watcher: AccountWatcher,
+        probe: android_local.AndroidProbeResult,
+        *,
+        error_code: str,
+        reason: str,
+        cookie_fp: Optional[str] = None,
+    ) -> None:
+        now = time.monotonic()
+        already_same = watcher.auth_invalid and watcher.auth_invalid_code == error_code
+        watcher.mark_auth_invalid(
+            now,
+            error_code=error_code,
+            reason=reason,
+            device_epoch=probe.device_epoch,
+            cookie_fp=cookie_fp,
+        )
+        self._last_auth_recheck_mono[alias] = now
+        username = str(acfg.get('username') or alias)
+        log_event(
+            self.log_path,
+            'auth_cookie_invalid',
+            alias=alias,
+            username=username,
+            error_code=error_code,
+            reason=reason,
+        )
+        self._say(
+            alias,
+            f'ATENÇÃO: sessão Roblox inválida para {username} ({error_code}: {reason}). '
+            f'Restarts automáticos pausados para evitar loop de erro 524; faça novo login na VM ou rode `vsphone login`.',
+        )
+        if not already_same:
+            title = (
+                '🔒 Conta moderada/bloqueada — restarts pausados'
+                if error_code == 'account_moderated_or_locked'
+                else '🔑 Cookie expirado/inválido — restarts pausados'
+            )
+            self.notifier.notify_watchdog_event(
+                alias=alias,
+                username=username,
+                event_title=title,
+                reason=f'{reason} | Faça login novamente na VM ou atualize o cookie no painel.',
+                severity='warn',
+            )
+
+    def _maybe_recover_auth_from_cookie(
+        self,
+        alias: str,
+        acfg: Dict[str, Any],
+        watcher: AccountWatcher,
+        now: float,
+    ) -> None:
+        if not watcher.auth_invalid or self.dry_run:
+            return
+        if (now - self._last_auth_recheck_mono.get(alias, -1e9)) < self.AUTH_RECHECK_INTERVAL_SECONDS:
+            return
+        self._last_auth_recheck_mono[alias] = now
+        try:
+            cookie = android_local.extract_roblox_cookie(acfg)
+        except Exception:
+            return
+        fp = _cookie_fingerprint(cookie)
+        if not fp or fp == (watcher.auth_invalid_cookie_fp or ''):
+            return
+        c_status, c_detail = self._cookie_verify_fn(cookie)
+        if c_status == 'valid':
+            watcher.clear_auth_invalid(now)
+            if c_detail:
+                self._apply_username_change(alias, acfg, watcher, c_detail)
+            log_event(
+                self.log_path,
+                'auth_cookie_recovered',
+                alias=alias,
+                username=acfg.get('username') or c_detail,
+            )
+            self._say(
+                alias,
+                f'Novo cookie válido detectado ({acfg.get("username") or c_detail}); retomando monitoramento automático.',
+            )
+        elif c_status in ('invalid', 'moderated'):
+            watcher.auth_invalid_cookie_fp = fp
+
+    def _apply_username_change(
+        self,
+        alias: str,
+        acfg: Dict[str, Any],
+        watcher: AccountWatcher,
+        detected: str,
+    ) -> None:
+        clean = (detected or '').strip()
+        if not clean:
+            return
+        current = str(acfg.get('username') or '').strip()
+        if clean.lower() == current.lower():
+            return
+        acfg['username'] = clean
+        raw_accounts = self.raw_cfg.get('accounts')
+        if isinstance(raw_accounts, dict) and isinstance(raw_accounts.get(alias), dict):
+            raw_accounts[alias]['username'] = clean
+            if not self.dry_run:
+                try:
+                    _write_json_atomic(self.config_path, self.raw_cfg)
+                except OSError:
+                    pass
+        watcher.clear_auth_invalid(time.monotonic())
+        watcher.latest_snapshot = None
+        watcher.last_progress_mono = time.monotonic()
+        self._wh_prev_snap.pop(alias, None)
+        self._wh_summary_baseline.pop(alias, None)
+        self._say(
+            alias,
+            f'Conta atualizada automaticamente em {acfg.get("roblox_package")}: '
+            f'{current or "(vazio)"} -> {clean} (monitor_termux.json sincronizado)',
+        )
+        log_event(
+            self.log_path,
+            'account_username_synced',
+            alias=alias,
+            package=acfg.get('roblox_package'),
+            previous_username=current,
+            username=clean,
+        )
+
     def _sync_detected_username(
         self,
         alias: str,
@@ -1999,35 +2329,7 @@ class TermuxWatchdogRunner:
                 detected = t_user
         if not detected:
             return
-        current = str(acfg.get('username') or '').strip()
-        if detected.lower() == current.lower():
-            return
-        acfg['username'] = detected
-        raw_accounts = self.raw_cfg.get('accounts')
-        if isinstance(raw_accounts, dict) and isinstance(raw_accounts.get(alias), dict):
-            raw_accounts[alias]['username'] = detected
-            if not self.dry_run:
-                try:
-                    _write_json_atomic(self.config_path, self.raw_cfg)
-                except OSError:
-                    pass
-        watcher.latest_snapshot = None
-        watcher.last_progress_mono = time.monotonic()
-        self._wh_prev_snap.pop(alias, None)
-        self._wh_summary_baseline.pop(alias, None)
-        self._say(
-            alias,
-            f'Conta atualizada automaticamente em {acfg.get("roblox_package")}: '
-            f'{current or "(vazio)"} -> {detected} (monitor_termux.json sincronizado)',
-        )
-        log_event(
-            self.log_path,
-            'account_username_synced',
-            alias=alias,
-            package=acfg.get('roblox_package'),
-            previous_username=current,
-            username=detected,
-        )
+        self._apply_username_change(alias, acfg, watcher, detected)
 
     def run_once(self) -> Dict[str, Any]:
         summary: Dict[str, Any] = {}
@@ -2061,6 +2363,7 @@ class TermuxWatchdogRunner:
                 }
 
             now = time.monotonic()
+            self._maybe_recover_auth_from_cookie(alias, acfg, watcher, now)
             decision = watcher.evaluate(probe, now)
             self._maybe_trim_memory(alias, acfg, probe, now)
 
@@ -2219,6 +2522,41 @@ class TermuxWatchdogRunner:
                         'waiting_for': blocking_sibling,
                     }
                     continue
+
+                if not self.dry_run and (
+                    probe.log_state.disconnect_reason == 'join_error_524'
+                    or 'join_error_524' in (decision.reason or '')
+                ):
+                    try:
+                        local_cookie = android_local.extract_roblox_cookie(acfg)
+                    except Exception:
+                        local_cookie = None
+                    c_status, c_detail = self._cookie_verify_fn(local_cookie)
+                    if c_status in ('missing', 'invalid', 'moderated'):
+                        auth_code = (
+                            'account_moderated_or_locked'
+                            if c_status == 'moderated'
+                            else ('cookie_missing' if c_status == 'missing' else 'cookie_invalid_or_expired')
+                        )
+                        self._pause_for_invalid_auth(
+                            alias,
+                            acfg,
+                            watcher,
+                            probe,
+                            error_code=auth_code,
+                            reason=f'Erro 524 com sessão inválida: {c_detail}',
+                            cookie_fp=_cookie_fingerprint(local_cookie),
+                        )
+                        status_accounts[alias]['state'] = 'auth_expired'
+                        status_accounts[alias]['action'] = ACTION_NONE
+                        status_accounts[alias]['reason'] = watcher.last_reason
+                        summary[alias] = {
+                            'state': 'auth_expired',
+                            'action': ACTION_NONE,
+                            'error_code': auth_code,
+                            'reason': watcher.last_reason,
+                        }
+                        continue
 
                 launched_in_cycle = alias
                 self._say(alias, f'AÇÃO: reiniciando {acfg.get("roblox_package")} ({decision.reason})')

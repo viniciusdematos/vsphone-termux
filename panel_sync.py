@@ -90,10 +90,13 @@ def _is_polluted_gc_fruits(inv_source: str, bucket: str, bucket_items: Dict[str,
     """Rejeita dumps de catálogo estático do Blox Fruits capturados por gc_cache."""
     if inv_source != 'gc_cache' or bucket != 'fruits':
         return False
-    if len(bucket_items) >= 70:
-        return True
     low_keys = {str(k).strip().lower() for k in bucket_items}
-    return bool(low_keys & {'meme-meme', 'meme fruit', 'magnet-magnet', 'magnet fruit'})
+    if low_keys & {'meme-meme', 'meme fruit'}:
+        return True
+    if len(bucket_items) >= 90:
+        return True
+    unique_fruits = {_norm_fruit_display(str(k)).lower() for k in bucket_items if _norm_fruit_display(str(k))}
+    return len(unique_fruits) >= 45
 
 
 def _merge_entry(
@@ -688,7 +691,7 @@ def request_mac_handoff(
     notify_fn: Optional[Callable[[str], None]] = None,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> Dict[str, Any]:
-    """Solicita ao servidor do Mac a abertura do Roblox para verificação manual e aguarda conclusão."""
+    """Solicita ao servidor do Mac a abertura do Roblox com Press and Hold automático e aguarda conclusão."""
     clean_base = (base_url or '').strip().rstrip('/')
     if not clean_base or not token:
         return {'status': 'unavailable', 'error_code': 'not_configured', 'error': 'URL ou token do Mac ausente'}
@@ -700,7 +703,7 @@ def request_mac_handoff(
         'vm_label': vm_label,
         'blox_fruits_url': blox_fruits_url,
         'reason': reason,
-        'manual_challenge': True,
+        'manual_challenge': False,
     }
     if cookie:
         req_payload['cookie'] = cookie

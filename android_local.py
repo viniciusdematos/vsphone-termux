@@ -678,18 +678,24 @@ def _build_probe_shell(
         f'if [ -f "$_AE_DIR"/{q_telem_script} ]||[ -f "$_AE_DIR"/{q_telem_script_alt} ]; then echo "AUTOEXEC=1";else echo "AUTOEXEC=0";fi;'
         'APP_USER="";'
         f'[ -f {q_prefs_xml} ] && APP_USER=$(grep \'name="username">\' {q_prefs_xml} 2>/dev/null|head -n 1|sed \'s/.*name="username">//;s/<.*//\');'
-        f'[ -z "$APP_USER" ] && [ -f {q_app_storage} ] && APP_USER=$(grep -o \'"Username":"[^"]*"\' {q_app_storage} 2>/dev/null|head -n 1|cut -d\'"\' -f4);'
-        'echo "APP_USER=$APP_USER";TELEM_FILE="";'
+        f'[ -z "$APP_USER" ] && [ -f {q_app_storage} ] && APP_USER=$(grep -oE \'"Username"[[:space:]]*:[[:space:]]*"[^"]*"\' {q_app_storage} 2>/dev/null|head -n 1|sed \'s/.*:[[:space:]]*"//;s/"$//\');'
+        'echo "APP_USER=$APP_USER";TELEM_FILE="";TELEM_MTIME="";'
         'if [ -n "$APP_USER" ]; then '
         'SU=$(printf \'%s\' "$APP_USER"|tr A-Z a-z|sed \'s/[^a-z0-9_.-]/_/g\');'
         'TF="$_WS_DIR/watchdog_telemetry_${SU}.json";[ -f "$TF" ] && TELEM_FILE="$TF";'
         'fi;'
         + (
-            f'[ -z "$APP_USER" ] && [ -z "$TELEM_FILE" ] && [ -f "$_WS_DIR"/{q_user_telem_name} ] && TELEM_FILE="$_WS_DIR"/{q_user_telem_name};'
+            f'[ -z "$TELEM_FILE" ] && [ -f "$_WS_DIR"/{q_user_telem_name} ] && TELEM_FILE="$_WS_DIR"/{q_user_telem_name};'
             if has_user
-            else f'[ -z "$APP_USER" ] && [ -z "$TELEM_FILE" ] && [ -f "$_WS_DIR"/{q_legacy_telem_name} ] && TELEM_FILE="$_WS_DIR"/{q_legacy_telem_name};'
+            else ''
         )
-        + 'if [ -n "$TELEM_FILE" ]; then echo "TELEM_MTIME=$(stat -c %Y "$TELEM_FILE" 2>/dev/null||echo 0)";else echo "TELEM_MTIME=";fi;'
+        + f'LF="$_WS_DIR"/{q_legacy_telem_name};'
+        + 'if [ -n "$TELEM_FILE" ]; then TELEM_MTIME=$(stat -c %Y "$TELEM_FILE" 2>/dev/null||echo 0); fi;'
+        + 'if [ -f "$LF" ]; then '
+        + 'L_MTIME=$(stat -c %Y "$LF" 2>/dev/null||echo 0);'
+        + 'if [ -z "$TELEM_FILE" ] || [ "${L_MTIME:-0}" -gt "${TELEM_MTIME:-0}" ]; then TELEM_FILE="$LF"; TELEM_MTIME="$L_MTIME"; fi;'
+        + 'fi;'
+        + 'echo "TELEM_MTIME=$TELEM_MTIME";'
         'echo "===WD_STACKS===";am stack list 2>/dev/null||true;'
         'echo "===WD_LOG_META===";'
         f'{root_log_cmd};'
@@ -1127,12 +1133,12 @@ def relaunch_blox_fruits(
     if stop_wait_seconds > 0:
         sleep_fn(stop_wait_seconds)
 
-    ws = workspace_dir.rstrip('/')
-    uname = cfg.get('username')
-    telem_name = telemetry_filename(uname) if (isinstance(uname, str) and uname.strip()) else TELEMETRY_JSON_NAME
-    resolve_ws = shell_resolve_storage_var('_WS_DIR', ws)
+    # Não remover arquivos em /data/media/0/.../Workspace no relaunch: no Android 12,
+    # unlink direto no lower-fs dessincroniza o FUSE do MediaProvider e faz writefile()
+    # do Arceus X falhar silenciosamente para aquele nome de arquivo. O watchdog já
+    # descarta telemetria anterior via effective_floor (launch/process_start_epoch).
     runner(
-        f'{resolve_ws} rm -rf /data/data/{shlex.quote(pkg)}/cache/ContentProvider_* "$_WS_DIR"/{shlex.quote(telem_name)} 2>/dev/null || true',
+        f'rm -rf /data/data/{shlex.quote(pkg)}/cache/ContentProvider_* 2>/dev/null || true',
         timeout=10.0,
     )
 

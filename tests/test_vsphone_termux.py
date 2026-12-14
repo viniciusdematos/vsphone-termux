@@ -217,6 +217,144 @@ class LoginCookieTests(unittest.TestCase):
             self.assertEqual(cfg['accounts']['main']['username'], 'TestPirate')
             self.assertEqual(cfg['accounts']['main']['roblox_package'], 'free.noka9')
 
+    def test_inject_cookie_cleans_previous_account_session_and_formats_compact_json(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            src_db = td_path / 'existing_cookies.db'
+            login_cookie._ensure_cookies_table(src_db)
+            con = sqlite3.connect(str(src_db))
+            try:
+                cols = [r[1] for r in con.execute('PRAGMA table_info(cookies)').fetchall()]
+                for host, name, val in (
+                    ('.roblox.com', '.ROBLOSECURITY', '_|WARNING:OLD_COOKIE'),
+                    ('.roblox.com', 'RBXEventTrackerV2', 'UserId=1111'),
+                    ('assetgame.roblox.com', 'RBXSessionTracker', 'old-sess'),
+                    ('.rbxcdn.com', 'cdn_old', 'x'),
+                    ('.example.com', 'keep_me', 'ok'),
+                ):
+                    row = {
+                        'creation_utc': 1, 'host_key': host, 'top_frame_site_key': '',
+                        'name': name, 'value': val, 'encrypted_value': b'', 'path': '/',
+                        'expires_utc': 2, 'is_secure': 1, 'is_httponly': 1,
+                        'last_access_utc': 1, 'has_expires': 1, 'is_persistent': 1,
+                        'priority': 1, 'samesite': -1, 'source_scheme': 2,
+                        'source_port': 443, 'is_same_party': 0, 'last_update_utc': 1,
+                    }
+                    con.execute(
+                        f"INSERT INTO cookies ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                        [row[c] for c in cols],
+                    )
+                con.commit()
+            finally:
+                con.close()
+
+            src_st = td_path / 'existing_appstorage.json'
+            src_st.write_text(
+                json.dumps({
+                    'UserId': '1111',
+                    'Username': 'OldPirate',
+                    'DisplayName': 'OldPirate',
+                    'AccountBlob': 'stale-blob',
+                    'AccountSwitcherMetadataMap': '{"1111":{}}',
+                    'PreviousAccountsList': '["1111"]',
+                    'WebLogin': '1',
+                    'BrowserTrackerId': '999',
+                    'GraphicsQualityLevel': '1',
+                }),
+                encoding='utf-8',
+            )
+            src_pf = td_path / 'existing_prefs.xml'
+            src_pf.write_text(
+                '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n'
+                '<map>'
+                '<long name="userid_long" value="1111" />'
+                '<string name="username">OldPirate</string>'
+                '<string name="account_blob">stale</string>'
+                '<string name="auth_token">tok</string>'
+                '<string name="theme">dark</string>'
+                '</map>\n',
+                encoding='utf-8',
+            )
+
+            captured = {'cmds': [], 'cookies': [], 'appstorage_raw': '', 'prefs_raw': ''}
+
+            def fake_runner(cmd: str, **_kw) -> bytes:
+                captured['cmds'].append(cmd)
+                if cmd.startswith('stat -c %u:%g'):
+                    return b'10055:10055\n'
+                if 'appStorage.json' in cmd and 'echo yes || echo no' in cmd:
+                    for tok in cmd.split():
+                        clean = tok.strip("'\"")
+                        if clean.endswith('appstorage_tmp.json'):
+                            Path(clean).write_text(src_st.read_text(encoding='utf-8'), encoding='utf-8')
+                    return b'yes\n'
+                if 'prefs.xml' in cmd and 'echo yes || echo no' in cmd:
+                    for tok in cmd.split():
+                        clean = tok.strip("'\"")
+                        if clean.endswith('prefs_tmp.xml'):
+                            Path(clean).write_text(src_pf.read_text(encoding='utf-8'), encoding='utf-8')
+                    return b'yes\n'
+                if cmd.startswith('cp ') and 'cookies_tmp.db' in cmd and '/app_webview/Default/Cookies' in cmd:
+                    for tok in cmd.split():
+                        clean = tok.strip("'\"")
+                        if clean.endswith('cookies_tmp.db'):
+                            Path(clean).write_bytes(src_db.read_bytes())
+                    return b''
+                if 'cookies_tmp.db' in cmd and 'rm -rf' in cmd:
+                    for tok in cmd.split():
+                        clean = tok.strip("'\"")
+                        if clean.endswith('cookies_tmp.db') and Path(clean).is_file():
+                            c2 = sqlite3.connect(clean)
+                            captured['cookies'] = c2.execute(
+                                'SELECT host_key, name, value FROM cookies ORDER BY host_key, name'
+                            ).fetchall()
+                            c2.close()
+                if 'appstorage_tmp.json' in cmd and 'chown ' in cmd:
+                    for tok in cmd.split():
+                        clean = tok.strip("'\"")
+                        if clean.endswith('appstorage_tmp.json') and Path(clean).is_file():
+                            captured['appstorage_raw'] = Path(clean).read_text(encoding='utf-8')
+                if 'prefs_tmp.xml' in cmd and 'chown ' in cmd:
+                    for tok in cmd.split():
+                        clean = tok.strip("'\"")
+                        if clean.endswith('prefs_tmp.xml') and Path(clean).is_file():
+                            captured['prefs_raw'] = Path(clean).read_text(encoding='utf-8')
+                return b''
+
+            with mock.patch.object(login_cookie, '_bootstrap_webview_cookies_db', return_value=True):
+                login_cookie.inject_cookie_into_package(
+                    'free.noka9',
+                    '_|WARNING:-NEW_COOKIE_99999999999999999999',
+                    user_info={'id': '2222', 'name': 'NewPirate', 'displayName': 'NewPirate'},
+                    cfg_path=None,
+                    shell_fn=fake_runner,
+                )
+
+            self.assertEqual(
+                captured['cookies'],
+                [
+                    ('.example.com', 'keep_me', 'ok'),
+                    ('.roblox.com', '.ROBLOSECURITY', '_|WARNING:-NEW_COOKIE_99999999999999999999'),
+                ],
+            )
+            self.assertIn('"Username":"NewPirate"', captured['appstorage_raw'])
+            st_out = json.loads(captured['appstorage_raw'])
+            self.assertEqual(st_out['UserId'], '2222')
+            self.assertEqual(st_out['GraphicsQualityLevel'], '1')
+            for stale in ('AccountBlob', 'AccountSwitcherMetadataMap', 'PreviousAccountsList', 'WebLogin', 'BrowserTrackerId'):
+                self.assertNotIn(stale, st_out)
+
+            self.assertIn('<string name="username">NewPirate</string>', captured['prefs_raw'])
+            self.assertIn('<string name="theme">dark</string>', captured['prefs_raw'])
+            self.assertNotIn('account_blob', captured['prefs_raw'])
+            self.assertNotIn('auth_token', captured['prefs_raw'])
+            self.assertGreaterEqual(len(captured['prefs_raw'].splitlines()), 5)
+
+            joined_cmds = '\n'.join(captured['cmds'])
+            self.assertIn('Local Storage', joined_cmds)
+            self.assertIn('Session Storage', joined_cmds)
+            self.assertIn('ContentProvider_*', joined_cmds)
+
 
 class OptimizeAndAndroidLocalTests(unittest.TestCase):
     def test_detect_installed_roblox_packages_priority(self) -> None:
@@ -225,10 +363,40 @@ class OptimizeAndAndroidLocalTests(unittest.TestCase):
         self.assertEqual(pkgs, ['free.noka9', 'com.roblox.client', 'free.noka11'])
 
     def test_probe_shell_includes_dumpsys_meminfo_fallback_and_root_storage(self) -> None:
-        script = android_local._build_probe_shell('free.noka9', '/sdcard/Arceus X/Autoexec', '/sdcard/Arceus X/Workspace')
+        script = android_local._build_probe_shell(
+            'free.noka9',
+            '/sdcard/Arceus X/Autoexec',
+            '/sdcard/Arceus X/Workspace',
+            username='Shodank7752',
+        )
         self.assertIn('dumpsys meminfo -s', script)
         self.assertIn('/data/media/0/Arceus X/Autoexec', script)
         self.assertIn('/data/media/0/Arceus X/Workspace', script)
+        self.assertIn('watchdog_telemetry_shodank7752.json', script)
+        self.assertIn('watchdog_telemetry.json', script)
+
+    def test_relaunch_does_not_unlink_workspace_telemetry_under_fuse(self) -> None:
+        cmds = []
+
+        def fake_runner(cmd: str, **_kw) -> bytes:
+            cmds.append(cmd)
+            return b''
+
+        android_local.relaunch_blox_fruits(
+            {
+                'roblox_package': 'free.noka9',
+                'username': 'Shodank7752',
+                'blox_fruits_url': android_local.DEFAULT_BLOX_FRUITS_URL,
+                'window_mode': 'fullscreen',
+            },
+            stop_wait_seconds=0.0,
+            splash_wait_seconds=0.0,
+            shell_fn=fake_runner,
+            sleep_fn=lambda _s: None,
+        )
+        joined = '\n'.join(cmds)
+        self.assertNotIn('watchdog_telemetry_', joined)
+        self.assertIn('ContentProvider_*', joined)
 
     def test_apply_optimizations_deploys_lua_and_debloats(self) -> None:
         cmds = []
@@ -265,7 +433,7 @@ class OptimizeAndAndroidLocalTests(unittest.TestCase):
 
 
 class WatchdogAndPanelSyncTests(unittest.TestCase):
-    def test_panel_sync_request_mac_handoff_sends_manual_challenge_flag(self) -> None:
+    def test_panel_sync_request_mac_handoff_requests_automatic_challenge(self) -> None:
         captured = []
 
         def fake_http_json(url: str, *, token: str, method: str = 'GET', payload=None, timeout: float = 15.0):
@@ -288,7 +456,7 @@ class WatchdogAndPanelSyncTests(unittest.TestCase):
 
         self.assertEqual(res['status'], 'completed')
         self.assertEqual(captured[0][0], 'POST')
-        self.assertTrue(captured[0][2]['manual_challenge'])
+        self.assertFalse(captured[0][2]['manual_challenge'])
 
     def test_watchdog_challenge_without_mac_reports_manual_required(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -522,6 +690,263 @@ class WatchdogAndPanelSyncTests(unittest.TestCase):
             self.assertEqual(rc_off, 0)
             saved = json.loads(cfg_path.read_text(encoding='utf-8'))
             self.assertFalse(saved['webhook']['enabled'])
+
+    def test_gc_cache_magnet_is_mythical_and_does_not_drop_fruits(self) -> None:
+        raw_snap = {
+            'ts': 1797173215,
+            'username': 'Shodank7752',
+            'user_id': 10369574836,
+            'place_id': '7449423635',
+            'data': {'Level': 2603, 'Race': 'Human', 'Beli': 11143954, 'Fragments': 8529},
+            'inventory_ok': True,
+            'inventory_source': 'gc_cache',
+            'inventory': {
+                'fruits': {
+                    'Magnet Fruit': {'count': 1, 'value': 6000000},
+                    'Magnet-Magnet': {'count': 1, 'value': 6000000},
+                    'Spirit Fruit': {'count': 1, 'value': 3400000},
+                    'Spirit-Spirit': {'count': 1, 'value': 3400000},
+                    'Dough Fruit': {'count': 1, 'value': 2800000},
+                    'Dough-Dough': {'count': 1, 'value': 2800000},
+                    'Arcsteel Magnet': {'count': 1, 'value': 6000000},
+                    'Phoenix Fruit': {'count': 1, 'value': 1800000},
+                },
+                'swords': {},
+                'guns': {},
+                'wear': {},
+                'materials': {},
+                'other': {},
+            },
+            'tools': {},
+        }
+        snap = watchdog_termux.extract_progress_snapshot(raw_snap)
+        self.assertIsNotNone(snap)
+        assert snap is not None
+
+        payload = panel_sync.extract_account_telemetry(snap, alias='main', vm_label='1', watchdog_state='farming')
+        self.assertEqual(sorted(payload['mythical_fruits'].keys()), ['Dough', 'Magnet', 'Spirit'])
+        self.assertNotIn('Arcsteel Magnet', payload['mythical_fruits'])
+        self.assertIn('Phoenix', payload['legendary_items'])
+
+        # Snapshot repetido com Magnet não pode zerar frutas nem gerar delta falso a cada tick
+        adv = watchdog_termux._advance_snapshot(snap, snap)
+        self.assertIn('Magnet Fruit', adv.inventory['fruits'])
+        self.assertEqual(watchdog_termux.diff_progress(adv, snap), [])
+
+        # Dump de catálogo estático com Meme-Meme continua sendo descartado sem gerar delta falso
+        polluted_raw = dict(raw_snap)
+        polluted_raw['inventory'] = dict(raw_snap['inventory'])
+        polluted_raw['inventory']['fruits'] = dict(raw_snap['inventory']['fruits'])
+        polluted_raw['inventory']['fruits']['Meme-Meme'] = {'count': 1, 'value': 9999999}
+        polluted_snap = watchdog_termux.extract_progress_snapshot(polluted_raw)
+        assert polluted_snap is not None
+        polluted_payload = panel_sync.extract_account_telemetry(polluted_snap, alias='main', vm_label='1')
+        self.assertEqual(polluted_payload['mythical_fruits'], {})
+        empty_prev = watchdog_termux._advance_snapshot(polluted_snap, polluted_snap)
+        self.assertEqual(empty_prev.inventory['fruits'], {})
+        self.assertEqual(watchdog_termux.diff_progress(empty_prev, polluted_snap), [])
+
+    def test_watchdog_pauses_on_mac_cookie_expired_and_recovers_on_new_cookie(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / 'monitor_termux.json'
+            cfg = json.loads((ROOT / 'monitor_termux.example.json').read_text(encoding='utf-8'))
+            cfg['panel_sync']['enabled'] = True
+            cfg['panel_sync']['url'] = 'http://127.0.0.1:8788/api/telemetry/sync'
+            cfg['panel_sync']['token'] = 'tok-secret'
+            cfg['challenge']['use_mac'] = True
+            cfg['accounts']['main']['username'] = 'Kaieiras204'
+            cfg_path.write_text(json.dumps(cfg), encoding='utf-8')
+
+            def fake_mac_solve(*_args, **_kwargs):
+                return {
+                    'status': 'failed',
+                    'job_id': 'job-expired',
+                    'error_code': 'cookie_invalid_or_expired',
+                    'error': 'Cookie inválido para "Kaieiras204" (cookie_invalid_or_expired)',
+                }
+
+            runner = watchdog_termux.TermuxWatchdogRunner(
+                cfg_path,
+                dry_run=False,
+                verbose=False,
+                root=Path(td),
+                mac_solve_fn=fake_mac_solve,
+                cookie_verify_fn=lambda ck: ('valid', 'Kaieiras204') if ck and 'FRESH' in ck else ('invalid', 'HTTP 401'),
+            )
+            try:
+                watcher = runner.watchers['main']
+                probe = android_local.AndroidProbeResult(
+                    device_epoch=1700000100,
+                    pid=4242,
+                    rss_kb=400000,
+                    process_start_epoch=1700000000,
+                    in_foreground=True,
+                    autoexec_present=True,
+                    telemetry_mtime=None,
+                    telemetry=None,
+                    log_name='test_20261214T160000Z_Player_1_last.log',
+                    log_mtime=1700000100,
+                    log_state=android_local.AndroidLogState(
+                        challenge_active=True,
+                        challenge_displayed=True,
+                        challenge_first_epoch=1700000090.0,
+                        challenge_last_epoch=1700000095.0,
+                    ),
+                )
+                with mock.patch.object(android_local, 'extract_roblox_cookie', return_value='_|WARNING:DEAD_COOKIE_1234567890'), \
+                     mock.patch.object(android_local, 'relaunch_blox_fruits') as m_relaunch:
+                    out = runner._handle_local_challenge('main', runner.accounts['main'], watcher, probe, 'challenge_detected')
+                    self.assertEqual(out['mode'], 'auth_expired')
+                    self.assertEqual(out['action'], watchdog_termux.ACTION_NONE)
+                    m_relaunch.assert_not_called()
+                    self.assertTrue(watcher.auth_invalid)
+
+                    # Mesmo com processo fechado (usuário fazendo login manual), não dispara restart
+                    missing_probe = android_local.AndroidProbeResult(
+                        device_epoch=1700000120,
+                        pid=None,
+                        rss_kb=None,
+                        process_start_epoch=None,
+                        in_foreground=False,
+                        autoexec_present=True,
+                        telemetry_mtime=None,
+                        telemetry=None,
+                        log_name=None,
+                        log_mtime=None,
+                        log_state=android_local.AndroidLogState(),
+                    )
+                    dec = watcher.evaluate(missing_probe, 200.0)
+                    self.assertEqual(dec.action, watchdog_termux.ACTION_NONE)
+                    self.assertEqual(dec.state, 'auth_expired')
+
+                # Quando um novo cookie válido aparece no WebView, o watchdog sai da pausa automaticamente
+                runner._last_auth_recheck_mono['main'] = 0.0
+                with mock.patch.object(android_local, 'extract_roblox_cookie', return_value='_|WARNING:FRESH_COOKIE_9999999999'):
+                    runner._maybe_recover_auth_from_cookie('main', runner.accounts['main'], watcher, 300.0)
+                self.assertFalse(watcher.auth_invalid)
+            finally:
+                runner.notifier.stop()
+                runner.panel_sync.stop()
+
+    def test_watchdog_pauses_on_error_524_with_dead_cookie_without_relaunch(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / 'monitor_termux.json'
+            cfg = json.loads((ROOT / 'monitor_termux.example.json').read_text(encoding='utf-8'))
+            cfg['panel_sync']['enabled'] = False
+            cfg['challenge']['use_mac'] = False
+            cfg['accounts']['main']['username'] = 'Kaieiras204'
+            cfg_path.write_text(json.dumps(cfg), encoding='utf-8')
+
+            probe_524 = android_local.AndroidProbeResult(
+                device_epoch=1700000100,
+                pid=5151,
+                rss_kb=350000,
+                process_start_epoch=1700000000,
+                in_foreground=True,
+                autoexec_present=True,
+                telemetry_mtime=None,
+                telemetry=None,
+                log_name='test_20261214T160000Z_Player_1_last.log',
+                log_mtime=1700000100,
+                log_state=android_local.AndroidLogState(
+                    in_game=False,
+                    disconnected=True,
+                    disconnect_reason='join_error_524',
+                    disconnect_epoch=1700000098.0,
+                    error_prompt_seen=True,
+                ),
+            )
+
+            runner = watchdog_termux.TermuxWatchdogRunner(
+                cfg_path,
+                dry_run=False,
+                verbose=False,
+                root=Path(td),
+                cookie_verify_fn=lambda _ck: ('invalid', 'HTTP 401 (code=9002: User is not authenticated)'),
+            )
+            try:
+                with mock.patch.object(android_local, 'probe_local_instance', return_value=probe_524), \
+                     mock.patch.object(android_local, 'extract_roblox_cookie', return_value='_|WARNING:DEAD_524_COOKIE'), \
+                     mock.patch.object(android_local, 'relaunch_blox_fruits') as m_relaunch:
+                    summary = runner.run_once()
+                    m_relaunch.assert_not_called()
+                    self.assertEqual(summary['main']['state'], 'auth_expired')
+                    self.assertTrue(runner.watchers['main'].auth_invalid)
+            finally:
+                runner.notifier.stop()
+                runner.panel_sync.stop()
+
+            # Se o cookie estiver válido (erro 524 transitório), o restart normal continua acontecendo
+            runner_ok = watchdog_termux.TermuxWatchdogRunner(
+                cfg_path,
+                dry_run=False,
+                verbose=False,
+                root=Path(td),
+                cookie_verify_fn=lambda _ck: ('valid', 'Kaieiras204'),
+            )
+            try:
+                with mock.patch.object(android_local, 'probe_local_instance', return_value=probe_524), \
+                     mock.patch.object(android_local, 'extract_roblox_cookie', return_value='_|WARNING:VALID_COOKIE'), \
+                     mock.patch.object(android_local, 'relaunch_blox_fruits', return_value={'launch_epoch': 1700000105}) as m_relaunch:
+                    summary = runner_ok.run_once()
+                    m_relaunch.assert_called_once()
+                    self.assertEqual(summary['main']['action'], watchdog_termux.ACTION_RESTART_ANDROID)
+                    self.assertFalse(runner_ok.watchers['main'].auth_invalid)
+            finally:
+                runner_ok.notifier.stop()
+                runner_ok.panel_sync.stop()
+
+    def test_watchdog_syncs_username_on_mac_cookie_mismatch_without_relaunch(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / 'monitor_termux.json'
+            cfg = json.loads((ROOT / 'monitor_termux.example.json').read_text(encoding='utf-8'))
+            cfg['panel_sync']['enabled'] = True
+            cfg['panel_sync']['url'] = 'http://127.0.0.1:8788/api/telemetry/sync'
+            cfg['panel_sync']['token'] = 'tok-secret'
+            cfg['challenge']['use_mac'] = True
+            cfg['accounts']['main']['username'] = 'Shodank7752'
+            cfg_path.write_text(json.dumps(cfg), encoding='utf-8')
+
+            def fake_mac_mismatch(*_args, **_kwargs):
+                return {
+                    'status': 'failed',
+                    'job_id': 'job-mm',
+                    'error_code': 'cookie_username_mismatch',
+                    'error': 'Cookie pertence a "Kaieiras204", mas a conta espera "Shodank7752"',
+                }
+
+            runner = watchdog_termux.TermuxWatchdogRunner(
+                cfg_path,
+                dry_run=False,
+                verbose=False,
+                root=Path(td),
+                mac_solve_fn=fake_mac_mismatch,
+            )
+            try:
+                watcher = runner.watchers['main']
+                probe = android_local.AndroidProbeResult(
+                    device_epoch=1700000100,
+                    pid=4242,
+                    rss_kb=400000,
+                    process_start_epoch=1700000000,
+                    in_foreground=True,
+                    autoexec_present=True,
+                    telemetry_mtime=None,
+                    telemetry=None,
+                    log_name='test_20261214T160000Z_Player_1_last.log',
+                    log_mtime=1700000100,
+                    log_state=android_local.AndroidLogState(challenge_active=True),
+                )
+                with mock.patch.object(android_local, 'extract_roblox_cookie', return_value='_|WARNING:KAIEIRAS_COOKIE'), \
+                     mock.patch.object(android_local, 'relaunch_blox_fruits') as m_relaunch:
+                    out = runner._handle_local_challenge('main', runner.accounts['main'], watcher, probe, 'challenge_detected')
+                    self.assertEqual(out['mode'], 'username_synced')
+                    m_relaunch.assert_not_called()
+                    self.assertEqual(runner.accounts['main']['username'], 'Kaieiras204')
+                    self.assertFalse(watcher.auth_invalid)
+            finally:
+                runner.notifier.stop()
+                runner.panel_sync.stop()
 
 
 if __name__ == '__main__':

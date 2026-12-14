@@ -263,10 +263,71 @@ class VSPhonePanelHttpIntegrationTests(unittest.TestCase):
         self.assertEqual(len(self.handoff_calls), 1)
         self.assertEqual(self.handoff_calls[0]['cookie'], FAKE_COOKIE_1)
 
-        # 6. UI HTML responde em localhost
+        # 6. UI HTML responde em localhost com layout limpo (somente míticas, sem lendárias)
         with urllib.request.urlopen(f'{self.base_url}/', timeout=5) as resp:
             html = resp.read().decode('utf-8')
         self.assertIn('Painel VSPhone', html)
+        self.assertIn('Level / Raça / Estilo', html)
+        self.assertIn('Frutas Míticas', html)
+        self.assertIn('Itens Míticos', html)
+        self.assertNotIn('legendary_items', html)
+        self.assertNotIn('Lendárias', html)
+
+    def test_telemetry_authoritative_replace_filters_and_style_switch(self) -> None:
+        self.store.upsert_telemetry({
+            'username': 'MythTest',
+            'level': 1500,
+            'race': 'Shark V2',
+            'fighting_style': 'Combat',
+            'fighting_style_mastery': 120,
+            'inventory_source': 'gc_cache',
+            'mythical_fruits': {
+                'Kitsune': {'count': 1, 'category': 'fruit', 'sources': ['inventory:gc_cache']},
+                'Dough': {'count': 1, 'category': 'fruit', 'sources': ['equipped']},
+                'Crimson Kitsune': {'count': 1, 'category': 'skin'},
+            },
+            'mythical_items': {
+                'Hallow Scythe': {'count': 1, 'category': 'swords', 'mastery': 200},
+                'Mirror Fractal': {'count': 1, 'category': 'materials'},
+                'Pure Red': {'count': 1, 'category': 'aura'},
+            },
+            'legendary_items': {
+                'Eagle': {'count': 1, 'category': 'fruits'},
+            },
+        })
+
+        acc = self.store.get_by_username('MythTest', include_secrets=False)
+        self.assertIsNotNone(acc)
+        self.assertEqual(acc['race'], 'Shark')
+        self.assertEqual(acc['race_stage'], 'V2')
+        self.assertEqual(acc['race_display'], 'Shark V2')
+        self.assertEqual(list(acc['mythical_fruits'].keys()), ['Kitsune'])
+        self.assertEqual(list(acc['mythical_items'].keys()), ['Hallow Scythe'])
+        self.assertEqual(acc['mythical_count'], 2)
+
+        # Busca por fruta lendária não polui resultado
+        self.assertEqual(self.store.list_accounts(search='Eagle'), [])
+
+        # Troca de estilo sem maestria não carrega maestria do estilo antigo; commf_getInventory substitui exatamente
+        self.store.upsert_telemetry({
+            'username': 'MythTest',
+            'level': 1600,
+            'fighting_style': 'Black Leg',
+            'fighting_style_mastery': None,
+            'inventory_source': 'commf_getInventory',
+            'mythical_fruits': {'Dough': {'count': 1, 'category': 'fruit', 'sources': ['inventory:commf_getInventory']}},
+            'mythical_items': {},
+        })
+        acc2 = self.store.get_by_username('MythTest', include_secrets=False)
+        self.assertEqual(acc2['fighting_style'], 'Black Leg')
+        self.assertIsNone(acc2['fighting_style_mastery'])
+        self.assertEqual(list(acc2['mythical_fruits'].keys()), ['Dough'])
+        self.assertEqual(acc2['mythical_items'], {})
+
+        st = self.store.stats()
+        self.assertTrue(bool(st['last_sync_at']))
+        self.assertEqual(st['total_mythical_fruits'], 1)
+        self.assertEqual(st['total_mythical_items'], 0)
 
     def test_tunnel_or_proxy_headers_block_ui_and_crud_but_allow_sync_token_routes(self) -> None:
         self.store.create_account({
@@ -376,6 +437,93 @@ class VSPhonePanelHttpIntegrationTests(unittest.TestCase):
         # Próxima VM automática pula para VSPHONE_11 (sem colisão)
         pulled4 = panel_sync.pull_cookie_from_panel(self.base_url, self.token, vm_label='')
         self.assertEqual(pulled4['vm_label'], 'VSPHONE_11')
+
+
+class MacHandoffRunnerTests(unittest.TestCase):
+    def test_run_manual_mac_handoff_uses_real_roblox_mac_api(self) -> None:
+        from unittest import mock
+        from panel import mac_handoff, roblox_mac
+
+        verified = {
+            'valid': True,
+            'user_id': 12345,
+            'name': 'Rustdd1823',
+            'display_name': 'Rustdd1823',
+            'matches_expected_username': True,
+        }
+        with tempfile.TemporaryDirectory() as td:
+            lock_path = Path(td) / '.mac_handoff.lock'
+            with mock.patch.object(roblox_mac, 'verify_cookie', return_value=verified) as m_verify, \
+                mock.patch.object(roblox_mac, 'cleanup_roblox_mac', return_value={'clean': True}) as m_clean, \
+                mock.patch.object(roblox_mac, 'snapshot_roblox_logs', return_value={'old_Player_last.log'}) as m_snap, \
+                mock.patch.object(roblox_mac, 'launch_mac_with_cookie', return_value={'player_pids': [999]}) as m_launch, \
+                mock.patch.object(roblox_mac, 'wait_for_game_entry', return_value={'entered': True, 'final_place_id': '2753915549'}) as m_wait, \
+                mock.patch.object(roblox_mac, 'quit_roblox_player', return_value={'was_running': True}) as m_quit, \
+                mock.patch.object(mac_handoff.challenge, 'build_helper', return_value=Path('/unused/helper')), \
+                mock.patch.object(mac_handoff.challenge, 'ChallengeController') as m_controller, \
+                mock.patch.object(mac_handoff, '_notify_macos'):
+                res = mac_handoff.run_manual_mac_handoff(
+                    username='Rustdd1823',
+                    cookie=FAKE_COOKIE_1,
+                    vm_label='VSPHONE',
+                    lock_path=lock_path,
+                    notify_fn=lambda _m: None,
+                )
+
+        self.assertTrue(res['ok'])
+        self.assertEqual(res['username'], 'Rustdd1823')
+        m_verify.assert_called_once_with(FAKE_COOKIE_1, expected_username='Rustdd1823')
+        m_clean.assert_called_once_with()
+        m_snap.assert_called_once_with()
+        m_launch.assert_called_once()
+        self.assertEqual(m_launch.call_args.args, (FAKE_COOKIE_1, '2753915549'))
+        self.assertEqual(m_launch.call_args.kwargs['expected_username'], 'Rustdd1823')
+        self.assertEqual(m_launch.call_args.kwargs['verify_fn'](), verified)
+        m_controller.return_value.prepare.assert_called_once_with()
+        self.assertIs(m_wait.call_args.kwargs['challenge_controller'], m_controller.return_value)
+        m_wait.assert_called_once()
+        self.assertEqual(m_wait.call_args.kwargs['pre_existing_logs'], {'old_Player_last.log'})
+        m_quit.assert_called_once_with()
+
+    def test_verify_cookie_distinguishes_403_moderated_from_401_expired(self) -> None:
+        from panel import roblox_mac
+
+        class FakeResp:
+            def __init__(self, status: int, body: bytes) -> None:
+                self.status = status
+                self._body = body
+
+            def read(self) -> bytes:
+                return self._body
+
+        class FakeConn:
+            def __init__(self, status: int, body: bytes) -> None:
+                self._resp = FakeResp(status, body)
+
+            def request(self, *_a, **_kw) -> None:
+                pass
+
+            def getresponse(self) -> FakeResp:
+                return self._resp
+
+            def close(self) -> None:
+                pass
+
+        res_403 = roblox_mac.verify_cookie(
+            FAKE_COOKIE_1,
+            connection_cls=lambda *_a, **_kw: FakeConn(403, b'{"errors":[{"code":0,"message":"User is moderated"}]}'),
+        )
+        self.assertFalse(res_403['valid'])
+        self.assertEqual(res_403['http_status'], 403)
+        self.assertEqual(res_403['reason'], 'account_moderated_or_locked')
+
+        res_401 = roblox_mac.verify_cookie(
+            FAKE_COOKIE_1,
+            connection_cls=lambda *_a, **_kw: FakeConn(401, b'{"errors":[{"code":9002,"message":"User is not authenticated"}]}'),
+        )
+        self.assertFalse(res_401['valid'])
+        self.assertEqual(res_401['http_status'], 401)
+        self.assertEqual(res_401['reason'], 'cookie_invalid_or_expired')
 
 
 if __name__ == '__main__':

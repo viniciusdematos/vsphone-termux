@@ -41,13 +41,72 @@ def verify_cookie_api(cookie: str, *, timeout: float = 15.0) -> Dict[str, str]:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             user = json.loads(resp.read().decode('utf-8'))
     except urllib.error.HTTPError as err:
-        raise ValueError(f'Cookie rejeitado pela API Roblox (HTTP {err.code}).') from err
+        detail = ''
+        try:
+            body = json.loads(err.read().decode('utf-8', errors='replace'))
+            errors = body.get('errors') if isinstance(body, dict) else None
+            if isinstance(errors, list) and errors and isinstance(errors[0], dict):
+                e0 = errors[0]
+                code = e0.get('code')
+                sub = e0.get('subcode')
+                msg = str(e0.get('message') or '').strip()
+                parts = [p for p in (f'code={code}' if code is not None else '', f'subcode={sub}' if sub is not None else '', msg) if p]
+                if parts:
+                    detail = f' ({", ".join(parts)})'
+        except Exception:
+            detail = ''
+        raise ValueError(f'Cookie rejeitado pela API Roblox (HTTP {err.code}){detail}.') from err
     uid = str(user.get('id') or '').strip()
     uname = str(user.get('name') or '').strip()
     dname = str(user.get('displayName') or uname).strip()
     if not uid or not uname:
         raise ValueError('Resposta inesperada da API Roblox ao validar o cookie.')
     return {'id': uid, 'name': uname, 'displayName': dname}
+
+
+_STALE_APPSTORAGE_EXACT = frozenset({
+    'accountblob',
+    'accountswitchermetadatamap',
+    'previousaccountslist',
+    'weblogin',
+    'browsertrackerid',
+    'credentialvalue',
+    'authtoken',
+    'sessiontoken',
+})
+
+
+def _is_stale_session_key(key: str) -> bool:
+    low = (key or '').strip().lower()
+    return (
+        low in _STALE_APPSTORAGE_EXACT
+        or low.startswith('accountswitcher')
+        or low.endswith('accountblob')
+        or 'roblosecurity' in low
+    )
+
+
+def _is_stale_pref_key(name: str) -> bool:
+    low = (name or '').strip().lower()
+    return (
+        low in (
+            'accountblob',
+            'account_blob',
+            'weblogin',
+            'web_login',
+            'authtoken',
+            'auth_token',
+            'sessiontoken',
+            'session_token',
+            'browsertrackerid',
+            'browser_tracker_id',
+        )
+        or low.startswith('accountswitcher')
+        or low.startswith('account_switcher')
+        or low.startswith('previousaccounts')
+        or low.startswith('previous_accounts')
+        or 'roblosecurity' in low
+    )
 
 
 def _bootstrap_webview_cookies_db(
@@ -205,7 +264,8 @@ def inject_cookie_into_package(
                 'is_same_party': 0,
                 'last_update_utc': now_us,
             }
-            con.execute("DELETE FROM cookies WHERE name='.ROBLOSECURITY' AND host_key IN ('.roblox.com','www.roblox.com')")
+            # Remove todos os cookies antigos da Roblox/rbxcdn para evitar mistura de RBXEventTrackerV2/RBXSessionTracker entre contas.
+            con.execute("DELETE FROM cookies WHERE host_key LIKE '%roblox.com' OR host_key LIKE '%rbxcdn.com'")
             con.execute(
                 f"INSERT INTO cookies ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
                 [defaults.get(c, 0) for c in cols],
@@ -221,11 +281,12 @@ def inject_cookie_into_package(
                 st = {}
             if not isinstance(st, dict):
                 st = {}
+            for stale_key in [k for k in list(st.keys()) if _is_stale_session_key(k)]:
+                st.pop(stale_key, None)
             st['UserId'] = uid
             st['Username'] = uname
             st['DisplayName'] = dname
-            st.pop('AccountBlob', None)
-            tmp_st.write_text(json.dumps(st), encoding='utf-8')
+            tmp_st.write_text(json.dumps(st, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
 
         if has_pf:
             try:
@@ -234,6 +295,10 @@ def inject_cookie_into_package(
                 root = ET.Element('map')
         else:
             root = ET.Element('map')
+
+        for e in list(root):
+            if _is_stale_pref_key(e.attrib.get('name', '')):
+                root.remove(e)
 
         def set_pref(tag: str, name: str, val: str) -> None:
             for e in list(root):
@@ -248,14 +313,29 @@ def inject_cookie_into_package(
         set_pref('long', 'userid_long', uid)
         set_pref('string', 'username', uname)
         set_pref('string', 'displayName', dname)
-        tmp_pf.write_text(
-            '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n' + ET.tostring(root, encoding='unicode') + '\n',
-            encoding='utf-8',
-        )
+        pref_lines = ['<?xml version="1.0" encoding="utf-8" standalone="yes" ?>', '<map>']
+        for child in list(root):
+            pref_lines.append('    ' + ET.tostring(child, encoding='unicode').strip())
+        pref_lines.append('</map>')
+        tmp_pf.write_text('\n'.join(pref_lines) + '\n', encoding='utf-8')
 
         q_owner = shlex.quote(owner)
+        stale_dirs = ' '.join(
+            shlex.quote(p)
+            for p in (
+                f'{db_dir}/Local Storage',
+                f'{db_dir}/Session Storage',
+                f'{db_dir}/IndexedDB',
+                f'{db_dir}/Cache',
+                f'{db_dir}/Code Cache',
+                f'{db_dir}/Shared Dictionary',
+                f'{pkg_dir}/cache/http',
+            )
+        )
         runner(
-            f'mkdir -p {shlex.quote(db_dir)} && cp {shlex.quote(str(tmp_db))} {shlex.quote(db_path)} '
+            f'mkdir -p {shlex.quote(db_dir)} '
+            f'&& rm -rf {stale_dirs} {shlex.quote(pkg_dir)}/cache/ContentProvider_* 2>/dev/null || true; '
+            f'cp {shlex.quote(str(tmp_db))} {shlex.quote(db_path)} '
             f'&& rm -f {shlex.quote(db_path)}-journal {shlex.quote(db_path)}-wal {shlex.quote(db_path)}-shm '
             f'&& chown -R {q_owner} {shlex.quote(pkg_dir + "/app_webview")} && chmod 600 {shlex.quote(db_path)}'
         )

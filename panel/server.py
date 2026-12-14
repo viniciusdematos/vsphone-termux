@@ -8,7 +8,7 @@ Roda na porta padrão 8788 para conviver lado a lado com o painel antigo na 8787
   - `GET /api/telemetry/ping`
   - `POST /api/telemetry/sync`
   - `POST /api/accounts/pull-cookie` (aloca próximo clone livre do estoque ou conta específica)
-  - `POST /api/mac_challenge/request` & `GET /api/mac_challenge/status` (handoff manual no Mac)
+  - `POST /api/mac_challenge/request` & `GET /api/mac_challenge/status` (handoff automático no Mac)
 - Monitor automático da pasta `panel/importar_clones/`: importa `.txt` (`user:pass:cookie`) e move para `importados/`.
 """
 from __future__ import annotations
@@ -501,6 +501,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         inbox_watcher=inbox,
         quiet=bool(args.quiet),
     )
+    print('[painel-vsphone] Press and Hold automático: helper nativo integrado ao handoff do Mac.')
     print(f'[painel-vsphone] UI local: http://127.0.0.1:{args.port}/')
     print(f'[painel-vsphone] Sync Tailscale: POST http://<IP-TAILSCALE>:{args.port}/api/telemetry/sync')
     print(f'[painel-vsphone] Pasta automática de clones (.txt): {inbox.watch_dir}')
