@@ -459,6 +459,7 @@ class MacHandoffRunnerTests(unittest.TestCase):
                 mock.patch.object(roblox_mac, 'launch_mac_with_cookie', return_value={'player_pids': [999]}) as m_launch, \
                 mock.patch.object(roblox_mac, 'wait_for_game_entry', return_value={'entered': True, 'final_place_id': '2753915549'}) as m_wait, \
                 mock.patch.object(roblox_mac, 'quit_roblox_player', return_value={'was_running': True}) as m_quit, \
+                mock.patch.object(roblox_mac, 'clear_shared_studio_keychain', return_value={'ok': True, 'deleted': 1}) as m_keychain, \
                 mock.patch.object(mac_handoff.challenge, 'build_helper', return_value=Path('/unused/helper')), \
                 mock.patch.object(mac_handoff.challenge, 'ChallengeController') as m_controller, \
                 mock.patch.object(mac_handoff, '_notify_macos'):
@@ -484,6 +485,7 @@ class MacHandoffRunnerTests(unittest.TestCase):
         m_wait.assert_called_once()
         self.assertEqual(m_wait.call_args.kwargs['pre_existing_logs'], {'old_Player_last.log'})
         m_quit.assert_called_once_with()
+        m_keychain.assert_called_once_with()
 
     def test_verify_cookie_distinguishes_403_moderated_from_401_expired(self) -> None:
         from panel import roblox_mac
@@ -524,6 +526,174 @@ class MacHandoffRunnerTests(unittest.TestCase):
         self.assertFalse(res_401['valid'])
         self.assertEqual(res_401['http_status'], 401)
         self.assertEqual(res_401['reason'], 'cookie_invalid_or_expired')
+
+
+class AutoRotatePanelTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._td = tempfile.TemporaryDirectory()
+        base = Path(self._td.name)
+        self.store = AccountStore(base / 'accounts.sqlite3')
+        self.token = 'test-auto-rotate-token-999'
+        self.srv = VSPhonePanelServer(
+            ('127.0.0.1', 0),
+            store=self.store,
+            sync_token=self.token,
+            static_dir=ROOT / 'panel/static',
+            quiet=True,
+        )
+        self.port = self.srv.server_address[1]
+        self.base_url = f'http://127.0.0.1:{self.port}'
+        self._thread = threading.Thread(target=self.srv.serve_forever, daemon=True)
+        self._thread.start()
+
+    def tearDown(self) -> None:
+        self.srv.shutdown()
+        self.srv.server_close()
+        self._thread.join(timeout=2.0)
+        self._td.cleanup()
+
+    def test_auto_promote_requires_level_2800_and_godhuman(self) -> None:
+        self.store.create_account({
+            'username': 'FarmUser',
+            'status': 'upando',
+            'vm_label': 'VSPHONE_01',
+            'cookies': FAKE_COOKIE_1,
+        })
+        self.store.create_account({
+            'username': 'FarmUserLow',
+            'status': 'upando',
+            'vm_label': 'VSPHONE_02',
+            'cookies': FAKE_COOKIE_2,
+        })
+
+        # Level 2800 com Electric Claw (sem Godhuman) permanece em upando
+        r1 = self.store.upsert_telemetry({
+            'username': 'FarmUser',
+            'level': 2800,
+            'fighting_style': 'Electric Claw',
+            'fighting_style_mastery': 600,
+            'fighting_styles': {'Electric Claw': 600},
+        })
+        self.assertFalse(r1['promoted_to_pronta'])
+        self.assertEqual(r1['account']['status'], 'upando')
+
+        # Level 2799 com Godhuman permanece em upando
+        r2 = self.store.upsert_telemetry({
+            'username': 'FarmUserLow',
+            'level': 2799,
+            'fighting_style': 'Godhuman',
+            'fighting_style_mastery': 400,
+            'fighting_styles': {'Godhuman': 400},
+        })
+        self.assertFalse(r2['promoted_to_pronta'])
+        self.assertEqual(r2['account']['status'], 'upando')
+
+        # Level 2800 + Godhuman promove automaticamente para pronta
+        r3 = self.store.upsert_telemetry({
+            'username': 'FarmUser',
+            'level': 2800,
+            'fighting_style': 'Godhuman',
+            'fighting_style_mastery': 600,
+            'fighting_styles': {'Godhuman': 600},
+        })
+        self.assertTrue(r3['promoted_to_pronta'])
+        self.assertEqual(r3['account']['status'], 'pronta')
+
+    def test_rotate_finished_endpoint_atomic_switch_and_skip_bad_health(self) -> None:
+        self.store.create_account({
+            'username': 'DoneUser',
+            'status': 'upando',
+            'vm_label': 'VSPHONE_02',
+            'cookies': FAKE_COOKIE_1,
+            'level': 2799,
+        })
+        bad_acc = self.store.create_account({
+            'username': 'DeadStockUser',
+            'status': 'estoque',
+            'cookies': FAKE_COOKIE_2,
+        })
+        self.store.record_health_result(
+            bad_acc['id'],
+            health_status='cookie_invalido',
+            health_detail='Expirado',
+        )
+        self.store.create_account({
+            'username': 'FreshStockUser',
+            'status': 'estoque',
+            'cookies': FAKE_COOKIE_2,
+        })
+
+        rot1 = panel_sync.rotate_finished_on_panel(
+            self.base_url,
+            self.token,
+            username='DoneUser',
+            vm_label='VSPHONE_02',
+            level=2800,
+            fighting_style='Godhuman',
+            fighting_style_mastery=600,
+            fighting_styles={'Godhuman': 600},
+            pull_next=True,
+        )
+        self.assertTrue(rot1['ok'])
+        self.assertTrue(rot1['promoted_to_pronta'])
+        self.assertFalse(rot1['stock_empty'])
+        self.assertEqual(rot1['finished_account']['status'], 'pronta')
+        self.assertEqual(rot1['finished_account']['level'], 2800)
+        self.assertEqual(rot1['next_account']['username'], 'FreshStockUser')
+        self.assertEqual(rot1['next_account']['vm_label'], 'VSPHONE_02')
+        self.assertEqual(rot1['next_account']['status'], 'upando')
+
+        # Se a VM marcar o clone puxado como cookie inválido, ele volta sem vm_label e não trava o próximo pull
+        mk = panel_sync.mark_pulled_invalid_on_panel(
+            self.base_url,
+            self.token,
+            username='FreshStockUser',
+            health_status='cookie_invalido',
+            detail='HTTP 401',
+        )
+        self.assertEqual(mk['account']['health_status'], 'cookie_invalido')
+        self.assertEqual(mk['account']['vm_label'], '')
+
+        # Estoque vazio: move a conta finalizada para pronta e sinaliza stock_empty=True
+        rot2 = panel_sync.rotate_finished_on_panel(
+            self.base_url,
+            self.token,
+            username='DoneUser',
+            vm_label='VSPHONE_02',
+            level=2800,
+            fighting_style='Godhuman',
+            pull_next=True,
+        )
+        self.assertTrue(rot2['ok'])
+        self.assertTrue(rot2['stock_empty'])
+        self.assertIsNone(rot2['next_account'])
+
+    def test_auto_rotate_config_endpoints_and_promote_existing(self) -> None:
+        self.store.create_account({
+            'username': 'AlreadyMaxed',
+            'status': 'upando',
+            'level': 2800,
+            'fighting_style': 'Godhuman',
+            'fighting_style_mastery': 600,
+            'fighting_styles': {'Godhuman': 600},
+        })
+        # Atualiza config via localhost -> promove contas já elegíveis
+        req = urllib.request.Request(
+            f'{self.base_url}/api/auto-rotate/config',
+            data=json.dumps({'enabled': True, 'target_level': 2800, 'require_godhuman': True, 'auto_pull_next': True}).encode('utf-8'),
+            headers={'Content-Type': 'application/json'},
+            method='POST',
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            body = json.loads(resp.read().decode('utf-8'))
+        self.assertTrue(body['ok'])
+        self.assertIn('AlreadyMaxed', body['promoted'])
+        self.assertEqual(self.store.get_by_username('AlreadyMaxed')['status'], 'pronta')
+
+        # Leitura via X-Sync-Token (para VMs via Tailscale/túnel) funciona
+        cfg = panel_sync.fetch_auto_rotate_config(self.base_url, self.token)
+        self.assertIsNotNone(cfg)
+        self.assertEqual(cfg['target_level'], 2800)
 
 
 if __name__ == '__main__':

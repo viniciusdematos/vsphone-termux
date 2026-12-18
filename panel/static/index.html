@@ -110,12 +110,19 @@
     }
     .btn:hover { background: #1f2a40; border-color: #364768; }
     .btn:active { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary {
       background: #0284c7;
       border-color: #0ea5e9;
       color: #fff;
     }
     .btn-primary:hover { background: #0369a1; }
+    .btn-emerald {
+      background: #059669;
+      border-color: #10b981;
+      color: #fff;
+    }
+    .btn-emerald:hover { background: #047857; border-color: #34d399; }
     .btn-danger {
       background: rgba(220, 38, 38, 0.14);
       border-color: rgba(220, 38, 38, 0.4);
@@ -334,6 +341,62 @@
     .b-pronta { background: var(--ok-bg); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
     .b-anunciada { background: var(--purple-bg); color: #a5b4fc; border-color: rgba(129, 140, 248, 0.35); }
     .b-vendida { background: rgba(148, 163, 184, 0.12); color: #94a3b8; border-color: rgba(148, 163, 184, 0.28); }
+    .b-banida { background: rgba(220, 38, 38, 0.18); color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+
+    .h-ativa { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
+    .h-banida { background: rgba(220, 38, 38, 0.2); color: #fca5a5; border-color: rgba(239, 68, 68, 0.5); }
+    .h-moderada { background: rgba(249, 115, 22, 0.18); color: #fdba74; border-color: rgba(249, 115, 22, 0.45); }
+    .h-cookie_invalido { background: rgba(234, 179, 8, 0.16); color: #fde047; border-color: rgba(234, 179, 8, 0.4); }
+    .h-erro { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.35); }
+    .h-unchecked { background: rgba(148, 163, 184, 0.08); color: #64748b; border-color: rgba(148, 163, 184, 0.2); }
+
+    .health-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 9px 13px;
+      margin-bottom: 14px;
+      font-size: 12px;
+    }
+    .health-bar.has-alerts {
+      border-color: rgba(239, 68, 68, 0.5);
+      background: rgba(220, 38, 38, 0.08);
+    }
+    .health-bar-left, .health-bar-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .health-detail-line {
+      font-size: 11.5px;
+      margin-top: 4px;
+      color: #fca5a5;
+      line-height: 1.35;
+    }
+    .health-detail-line.warn { color: #fdba74; }
+    .health-detail-line.muted { color: var(--muted); }
+
+    .runs-table {
+      width: 100%;
+      min-width: 0;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .runs-table th, .runs-table td {
+      padding: 6px 8px;
+      border-bottom: 1px solid rgba(37, 48, 71, 0.65);
+      text-align: left;
+    }
+    .runs-table th {
+      font-size: 10.5px;
+      background: rgba(11, 15, 23, 0.5);
+    }
 
     .b-myth-fruit { background: var(--myth-bg); color: #fda4af; border-color: rgba(244, 63, 94, 0.4); }
     .b-myth-item { background: var(--myth-item-bg); color: #f0abfc; border-color: rgba(232, 121, 249, 0.4); }
@@ -498,6 +561,145 @@
     @media (max-width: 720px) {
       .grid-2, .grid-3 { grid-template-columns: 1fr; }
     }
+
+    .view-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .view-tabs {
+      display: inline-flex;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 4px;
+    }
+    .view-tab {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      padding: 7px 14px;
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .view-tab.active {
+      background: var(--panel-2);
+      border-color: var(--border);
+      color: #fff;
+    }
+    .view-pill {
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      color: #7dd3fc;
+    }
+    .view-pill.emerald {
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+    }
+
+    .creator-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .creator-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .creator-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: #34d399;
+    }
+    .creator-status {
+      font-size: 12.5px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: #bae6fd;
+    }
+    .creator-status.ok {
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.35);
+      color: #a7f3d0;
+    }
+    .creator-status.err {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+    }
+    .creator-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .creator-actions-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .creator-imap-box {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+    .creator-imap-box.show { display: flex; }
+    .creator-route-pill {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: #fde68a;
+    }
+    .creator-route-pill.stock {
+      background: rgba(16, 185, 129, 0.15);
+      border-color: rgba(16, 185, 129, 0.4);
+      color: #6ee7b7;
+    }
+    .source-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .source-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
   </style>
 </head>
 <body>
@@ -511,6 +713,10 @@
         </div>
       </div>
       <div class="header-actions">
+        <button class="btn btn-emerald" id="btnOpenFloatingHud" title="Abrir barra flutuante sempre no topo no Mac para criar contas no navegador">Barra Flutuante</button>
+        <button class="btn" id="btnAutoRotateConfig" title="Configurar meta automática (Lv 2800 + Godhuman -> Pronta e puxar Estoque)">Meta: Lv 2800 + GHM</button>
+        <button class="btn" id="btnRunHealth" title="Checar contas em pronta/anunciada no Roblox agora">Checar Saúde</button>
+        <button class="btn" id="btnHealthConfig" title="Configurar rotina diária, Discord Webhook e histórico">Config. Saúde</button>
         <button class="btn" id="btnScanInbox" title="Importar arquivos .txt pendentes">Escanear pasta .txt</button>
         <button class="btn" id="btnRefresh" title="Atualizar agora">Atualizar</button>
         <button class="btn" id="btnImport">Importar Lote</button>
@@ -545,6 +751,11 @@
         <div class="stat-sub">Histórico salvo</div>
       </div>
       <div class="stat-card">
+        <div class="stat-label">Banidas / Alertas</div>
+        <div class="stat-value" id="stBanida" style="color: #f87171;">0</div>
+        <div class="stat-sub" id="stHealthAlerts">0 alertas de saúde</div>
+      </div>
+      <div class="stat-card">
         <div class="stat-label">Frutas Míticas</div>
         <div class="stat-value" id="stMythFruits" style="color: var(--myth);">0</div>
         <div class="stat-sub" id="stWithMyth">0 contas com míticos</div>
@@ -565,6 +776,33 @@
       <div class="subtitle">Jogue arquivos <code>.txt</code> com <code>user:pass:cookie</code> lá dentro — após importar, vão para <code>importados/</code>.</div>
     </div>
 
+    <div class="health-bar" id="healthBar">
+      <div class="health-bar-left">
+        <strong>Healthcheck diário:</strong>
+        <span id="healthSummaryText" class="subtitle">carregando...</span>
+      </div>
+      <div class="health-bar-right">
+        <button class="btn btn-xs btn-danger" id="btnFilterAlerts" style="display:none;">Ver alertas</button>
+        <button class="btn btn-xs" id="btnHealthBarRun">Checar agora</button>
+      </div>
+    </div>
+
+    <div class="view-bar">
+      <div class="view-tabs" id="viewTabs">
+        <button class="view-tab active" data-view="accounts">
+          Cofre &amp; Farm
+          <span class="view-pill" id="tabAccountsCount">0</span>
+        </button>
+        <button class="view-tab" data-view="creator">
+          Criador &amp; Contas Novas
+          <span class="view-pill emerald" id="tabCreatorQueue">0 e-mails</span>
+          <span class="view-pill" id="tabNewAccountsCount">0</span>
+        </button>
+      </div>
+      <div class="subtitle" id="viewBarHint">Contas criadas com cookie vão direto para <strong>estoque</strong> (prontas p/ VM puxar).</div>
+    </div>
+
+    <div id="accountsView">
     <section class="toolbar">
       <div class="toolbar-left">
         <input class="input search-input" id="searchInput" type="search" placeholder="Buscar conta, VM, email, raça, estilo, fruta/item mítico..." />
@@ -575,10 +813,15 @@
           <button class="tab" data-status="pronta">Prontas</button>
           <button class="tab" data-status="anunciada">Anunciadas</button>
           <button class="tab" data-status="vendida">Vendidas</button>
+          <button class="tab" data-status="banida">Banidas</button>
         </div>
         <label class="check-pill">
           <input type="checkbox" id="chkMythOnly" />
           Só com míticos
+        </label>
+        <label class="check-pill">
+          <input type="checkbox" id="chkHealthAlerts" />
+          Só alertas de saúde
         </label>
       </div>
       <div class="toolbar-right">
@@ -594,11 +837,11 @@
     <div class="table-wrap">
       <table>
         <colgroup>
-          <col style="width: 24%;" />
-          <col style="width: 22%;" />
-          <col style="width: 21%;" />
-          <col style="width: 21%;" />
-          <col style="width: 12%;" />
+          <col style="width: 26%;" />
+          <col style="width: 20%;" />
+          <col style="width: 19%;" />
+          <col style="width: 19%;" />
+          <col style="width: 16%;" />
         </colgroup>
         <thead>
           <tr>
@@ -613,6 +856,162 @@
           <tr><td colspan="5" class="empty">Carregando contas...</td></tr>
         </tbody>
       </table>
+    </div>
+    </div>
+
+    <div id="creatorView" style="display:none;">
+      <section class="creator-card">
+        <div class="creator-top">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+            <span class="creator-title" id="crTitle">Criador de Contas Roblox</span>
+            <span class="badge b-estoque" id="crQueuePill">Fila: 0 disponíveis</span>
+            <span class="badge b-pronta" id="crSessionPill">Sessão: 0 salvas</span>
+          </div>
+          <div class="creator-actions-group">
+            <span class="badge h-unchecked" id="crBridgeBadge">Chrome Ext: offline</span>
+            <button class="btn btn-xs" id="btnCrInstallExt" title="Abrir pasta da extensão Chrome para carregar em chrome://extensions">Instalar Extensão Chrome</button>
+            <button class="btn btn-emerald btn-xs" id="btnCrOpenHud">Abrir Barra Flutuante no Mac</button>
+            <button class="btn btn-xs" id="btnCrImportEmails">Importar E-mails</button>
+            <button class="btn btn-xs" id="btnCrResetSkipped" style="display:none;">Restaurar Pulados</button>
+          </div>
+        </div>
+
+        <div class="creator-status" id="crStatus">Carregando fila de e-mails...</div>
+
+        <div id="crEmptyBox" style="display:none; padding:12px; border:1px dashed var(--border); border-radius:8px; text-align:center;">
+          <div class="subtitle" style="margin-bottom:10px;">Nenhum e-mail disponível na fila do Painel VSPhone. Importe da fila existente/planilha ou crie uma conta avulsa.</div>
+          <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-primary" id="btnCrEmptyImport">Importar E-mails (Texto / .xlsx / Fila Existente)</button>
+            <button class="btn" id="btnCrEmptyStandalone">Gerar Credenciais sem E-mail</button>
+          </div>
+        </div>
+
+        <div id="crFieldsWrap" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="grid-2">
+            <div class="field">
+              <label for="crUsername">Usuário Roblox</label>
+              <div class="field-row">
+                <input class="input mono" id="crUsername" autocomplete="off" />
+                <button type="button" class="btn btn-xs" onclick="copyField('crUsername')">Copiar</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="crPassword">Senha Roblox</label>
+              <div class="field-row">
+                <input class="input mono" id="crPassword" autocomplete="off" />
+                <button type="button" class="btn btn-xs" onclick="copyField('crPassword')">Copiar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label for="crBirth">Nascimento</label>
+              <div class="field-row">
+                <input class="input mono" id="crBirth" readonly />
+                <button type="button" class="btn btn-xs" id="btnCrCopyBirth">Copiar</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="crEmail">E-mail da Fila</label>
+              <div class="field-row">
+                <input class="input mono" id="crEmail" readonly />
+                <button type="button" class="btn btn-xs" onclick="copyField('crEmail')">Copiar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="crCookie">Cookie (.ROBLOSECURITY) — capturado automaticamente via extensão Chrome ou colado</label>
+            <div class="field-row">
+              <input class="input mono" id="crCookie" placeholder="_|WARNING:-DO-NOT-SHARE-THIS.--... (auto via Chrome ou cole aqui)" autocomplete="off" />
+              <button type="button" class="btn btn-xs btn-emerald" id="btnCrPullCookie">Puxar do Chrome</button>
+              <button type="button" class="btn btn-xs" id="btnCrPasteCookie">Colar</button>
+            </div>
+          </div>
+
+          <label class="check-pill" style="justify-content:flex-start;">
+            <input type="checkbox" id="chkCrClearAfter" checked />
+            Ao concluir, apagar cookies do Roblox no Chrome (sem fazer logout) e abrir tela de cadastro da próxima conta
+          </label>
+
+          <div class="creator-status" id="crAutopilotBar" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+              <strong id="crAutopilotTitle">Piloto Semi-Auto (Chrome):</strong>
+              <span class="badge h-unchecked" id="crAutopilotPhase">Desligado</span>
+              <label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; cursor:pointer;">
+                <input type="checkbox" id="chkCrAutoVerifyEmail" checked />
+                Vincular e verificar e-mail via IMAP
+              </label>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              <button type="button" class="btn btn-xs btn-emerald" id="btnCrAutopilot">Iniciar Piloto Auto</button>
+              <button type="button" class="btn btn-xs btn-primary" id="btnCrApRetry" style="display:none;">Retomar</button>
+              <button type="button" class="btn btn-xs" id="btnCrApSkipEmail" style="display:none; background:rgba(245,158,11,0.2); border-color:rgba(245,158,11,0.45); color:#fde68a;">Pular E-mail e Salvar</button>
+            </div>
+          </div>
+
+          <div class="creator-imap-box" id="crImapBox">
+            <div class="field-row" id="crCodeRow" style="display:none; align-items:center;">
+              <span class="badge b-pronta">Código IMAP</span>
+              <span class="mono" id="crCodeVal" style="font-size:14px; font-weight:700; color:#6ee7b7; flex:1;"></span>
+              <button type="button" class="btn btn-xs" id="btnCrCopyCode">Copiar Código</button>
+            </div>
+            <div class="field-row" id="crLinkRow" style="display:none; align-items:center;">
+              <span class="badge b-upando">Link Verificação</span>
+              <span class="mono" id="crLinkVal" style="font-size:12px; color:#93c5fd; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+              <button type="button" class="btn btn-xs btn-primary" id="btnCrOpenLink">Abrir</button>
+              <button type="button" class="btn btn-xs" id="btnCrCopyLink">Copiar</button>
+            </div>
+          </div>
+
+          <div class="creator-actions">
+            <div class="creator-actions-group">
+              <button type="button" class="btn btn-primary" id="btnCrOpenRoblox">Abrir Roblox</button>
+              <button type="button" class="btn" id="btnCrRegen">Novo User/Senha</button>
+              <button type="button" class="btn" id="btnCrImap">Ler IMAP</button>
+              <button type="button" class="btn" id="btnCrClearCookies" style="background:rgba(249,115,22,0.18); border-color:rgba(249,115,22,0.45); color:#fdba74;">Apagar Cookies Roblox</button>
+              <button type="button" class="btn btn-danger" id="btnCrSkip">Pular E-mail</button>
+            </div>
+            <div class="creator-actions-group">
+              <span class="creator-route-pill" id="crRoutePill">Sem cookie -> salva em Contas Novas</span>
+              <button type="button" class="btn btn-emerald" id="btnCrFinalize">Concluir e Próxima Conta</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="toolbar">
+        <div class="toolbar-left">
+          <strong style="font-size:13.5px;">Contas Novas (aguardando cookie / promoção)</strong>
+          <input class="input search-input" id="newSearchInput" type="search" placeholder="Buscar conta nova, e-mail, ID..." />
+        </div>
+        <div class="toolbar-right">
+          <button class="btn btn-xs" id="btnRefreshNewAccounts">Atualizar Lista</button>
+        </div>
+      </section>
+
+      <div class="table-wrap">
+        <table>
+          <colgroup>
+            <col style="width: 24%;" />
+            <col style="width: 30%;" />
+            <col style="width: 22%;" />
+            <col style="width: 24%;" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>Conta &amp; Status</th>
+              <th>E-mail &amp; Credenciais</th>
+              <th>Cookie &amp; Origem</th>
+              <th class="col-actions">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="newAccountsTbody">
+            <tr><td colspan="4" class="empty">Nenhuma conta pendente em Contas Novas.</td></tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 
@@ -685,6 +1084,7 @@
                 <option value="pronta">Pronta p/ Venda</option>
                 <option value="anunciada">Anunciada</option>
                 <option value="vendida">Vendida</option>
+                <option value="banida">Banida</option>
               </select>
             </div>
             <div class="field">
@@ -742,6 +1142,7 @@
           </div>
 
           <div id="fExtraReadonly" class="sub-line" style="display:none;"></div>
+          <div id="fHealthReadonly" class="sub-line" style="display:none;"></div>
 
           <div class="field">
             <label for="fNotes">Notas (preço alvo, gamepasses, anúncio, comprador)</label>
@@ -792,17 +1193,264 @@
     </div>
   </div>
 
+  <!-- Modal Configuração & Histórico do Healthcheck -->
+  <div class="modal-backdrop" id="healthModal">
+    <div class="modal" style="max-width: 720px;">
+      <div class="modal-header">
+        <h2>Healthcheck Diário de Contas</h2>
+        <button type="button" class="btn btn-xs" id="btnCloseHealth">Fechar</button>
+      </div>
+      <form id="healthConfigForm">
+        <div class="modal-body">
+          <div class="section-title">Agendamento Automático (Contas em pronta e anunciada)</div>
+          <div class="grid-3">
+            <div class="field">
+              <label for="hcEnabled">Rotina Diária</label>
+              <label class="check-pill" style="justify-content:flex-start;">
+                <input type="checkbox" id="hcEnabled" />
+                Ativada no painel
+              </label>
+            </div>
+            <div class="field">
+              <label for="hcTime">Horário diário (BRT)</label>
+              <input class="input mono" id="hcTime" type="time" value="09:00" required />
+            </div>
+            <div class="field">
+              <label for="hcCatchup">Catch-up ao abrir (horas)</label>
+              <input class="input" id="hcCatchup" type="number" min="1" max="168" step="1" value="24" />
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label for="hcJitterMin">Atraso mínimo entre contas (s)</label>
+              <input class="input" id="hcJitterMin" type="number" min="0" max="60" step="0.5" value="1.5" />
+            </div>
+            <div class="field">
+              <label for="hcJitterMax">Atraso máximo entre contas (s)</label>
+              <input class="input" id="hcJitterMax" type="number" min="0" max="120" step="0.5" value="4.0" />
+            </div>
+          </div>
+
+          <div class="section-title">Alertas (Discord Webhook &amp; macOS)</div>
+          <div class="field">
+            <label for="hcWebhook">Discord Webhook URL (salvo apenas localmente em panel/data/)</label>
+            <div class="field-row">
+              <input class="input mono" id="hcWebhook" type="password" placeholder="https://discord.com/api/webhooks/..." />
+              <button type="button" class="btn btn-xs" onclick="toggleReveal('hcWebhook', this)">Ver</button>
+              <button type="button" class="btn btn-xs" id="btnTestWebhook">Testar</button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <label class="check-pill">
+              <input type="checkbox" id="hcDailySummary" />
+              Enviar resumo diário no Discord (inclui pendências abertas)
+            </label>
+            <label class="check-pill">
+              <input type="checkbox" id="hcMacosNotify" />
+              Notificação nativa do macOS em novos problemas
+            </label>
+          </div>
+
+          <div class="subtitle" id="hcLaunchdInfo">
+            Para rodar também com o painel fechado no Mac: <code>python3 -m panel.healthcheck --install-launchd</code>
+          </div>
+
+          <div class="section-title">Histórico Recente de Execuções</div>
+          <div style="overflow-x:auto; border:1px solid var(--border); border-radius:8px;">
+            <table class="runs-table">
+              <thead>
+                <tr>
+                  <th>Concluído</th>
+                  <th>Gatilho</th>
+                  <th>Checadas</th>
+                  <th>Ativas</th>
+                  <th>Banidas</th>
+                  <th>Mod.</th>
+                  <th>Cookie</th>
+                  <th>Erros</th>
+                </tr>
+              </thead>
+              <tbody id="hcRunsBody">
+                <tr><td colspan="8" class="subtitle" style="text-align:center; padding:12px;">Nenhuma execução registrada ainda.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <span class="subtitle" id="hcModalStatus"></span>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn" id="btnCancelHealth">Fechar</button>
+            <button type="submit" class="btn btn-primary">Salvar Configuração</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Meta Auto-Troca (Lv 2800 + Godhuman -> Pronta & Estoque) -->
+  <div class="modal-backdrop" id="autoRotateModal">
+    <div class="modal" style="max-width: 540px;">
+      <div class="modal-header">
+        <h2>Meta &amp; Auto-Troca de Conta</h2>
+        <button type="button" class="btn btn-xs" id="btnCloseAutoRotate">Fechar</button>
+      </div>
+      <form id="autoRotateForm">
+        <div class="modal-body">
+          <div class="subtitle">
+            Quando uma conta em <strong>Upando</strong> atingir a meta abaixo, o painel promove automaticamente para <strong>Pronta</strong> e o Watchdog da VM puxa a próxima conta livre do <strong>Estoque</strong> para upar do zero.
+          </div>
+          <label class="check-pill" style="justify-content:flex-start;">
+            <input type="checkbox" id="arEnabled" checked />
+            Ativar promoção e troca automática de conta
+          </label>
+          <div class="grid-2">
+            <div class="field">
+              <label for="arTargetLevel">Level alvo</label>
+              <input class="input mono" id="arTargetLevel" type="number" min="1" max="10000" value="2800" required />
+            </div>
+            <div class="field">
+              <label for="arRequireGodhuman">Estilo de luta</label>
+              <label class="check-pill" style="justify-content:flex-start; margin-top:4px;">
+                <input type="checkbox" id="arRequireGodhuman" checked />
+                Exigir Godhuman (GHM)
+              </label>
+            </div>
+          </div>
+          <label class="check-pill" style="justify-content:flex-start;">
+            <input type="checkbox" id="arAutoPullNext" checked />
+            Puxar próxima conta livre do estoque automaticamente na VM
+          </label>
+          <div id="arModalStatus" class="subtitle"></div>
+        </div>
+        <div class="modal-footer">
+          <span class="subtitle">VMs atualizam automaticamente no próximo sync.</span>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn" id="btnCancelAutoRotate">Fechar</button>
+            <button type="submit" class="btn btn-primary">Salvar Meta</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Importar E-mails para Fila do Criador -->
+  <div class="modal-backdrop" id="emailImportModal">
+    <div class="modal" style="max-width: 680px;">
+      <div class="modal-header">
+        <h2>Importar E-mails para Fila do Criador</h2>
+        <button type="button" class="btn btn-xs" id="btnCloseEmailImport">Fechar</button>
+      </div>
+      <div class="modal-body">
+        <div class="section-title">1. Importar de fontes locais no Mac (somente leitura)</div>
+        <div class="field-row" style="align-items:center; margin-bottom:6px;">
+          <label for="emailMinId" class="subtitle" style="white-space:nowrap;">ID mínimo (opcional):</label>
+          <input class="input mono" id="emailMinId" type="number" min="0" placeholder="Ex: 720 (vazio = todos)" style="max-width:210px;" />
+        </div>
+        <div class="source-list" id="localSourcesList">
+          <div class="subtitle">Buscando fontes locais...</div>
+        </div>
+
+        <div class="section-title">2. Enviar arquivo (.xlsx, .csv ou .txt)</div>
+        <div class="field-row" style="align-items:center;">
+          <input class="input" id="emailFileInput" type="file" accept=".xlsx,.csv,.txt,.tsv,.json" />
+          <button type="button" class="btn btn-primary" id="btnUploadEmailFile">Importar Arquivo</button>
+        </div>
+
+        <div class="section-title">3. Ou colar lista manualmente</div>
+        <div class="subtitle">Aceita <code>id|email|senha|provedor</code>, <code>email:senha</code>, CSV, TSV ou JSON. Duplicados são ignorados automaticamente.</div>
+        <textarea class="input mono" id="emailImportText" style="min-height: 130px;" placeholder="720|exemplo@smakmail.com|SenhaEmail123|smakmail"></textarea>
+        <div id="emailImportResult" class="subtitle"></div>
+      </div>
+      <div class="modal-footer">
+        <span class="subtitle" id="emailQueueFooterInfo"></span>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn" id="btnCancelEmailImport">Fechar</button>
+          <button type="button" class="btn btn-primary" id="btnRunEmailImport">Importar Texto</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Editar Conta Nova -->
+  <div class="modal-backdrop" id="newAccountModal">
+    <div class="modal" style="max-width: 620px;">
+      <div class="modal-header">
+        <h2 id="naModalTitle">Editar Conta Nova</h2>
+        <button type="button" class="btn btn-xs" id="btnCloseNewAccModal">Fechar</button>
+      </div>
+      <form id="newAccountForm">
+        <div class="modal-body">
+          <input type="hidden" id="naId" />
+          <div class="grid-2">
+            <div class="field">
+              <label for="naUsername">Usuário Roblox *</label>
+              <input class="input mono" id="naUsername" required />
+            </div>
+            <div class="field">
+              <label for="naPassword">Senha Roblox</label>
+              <input class="input mono" id="naPassword" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="naEmail">E-mail</label>
+              <input class="input mono" id="naEmail" />
+            </div>
+            <div class="field">
+              <label for="naEmailPassword">Senha do E-mail</label>
+              <input class="input mono" id="naEmailPassword" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="naCookie">Cookie (.ROBLOSECURITY)</label>
+            <textarea class="input mono" id="naCookie" style="min-height:70px;" placeholder="Cole o .ROBLOSECURITY para liberar para as VMs..."></textarea>
+          </div>
+          <div class="field">
+            <label for="naNotes">Notas</label>
+            <input class="input" id="naNotes" placeholder="Observações opcionais" />
+          </div>
+          <label class="check-pill" style="justify-content:flex-start;">
+            <input type="checkbox" id="naPromoteIfCookie" checked />
+            Promover direto para ESTOQUE ao salvar se o cookie estiver preenchido
+          </label>
+        </div>
+        <div class="modal-footer">
+          <span class="subtitle">Contas no estoque já ficam disponíveis para <code>vsphone login --from-panel</code>.</span>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn" id="btnCancelNewAccModal">Cancelar</button>
+            <button type="submit" class="btn btn-emerald">Salvar</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
     const state = {
       accounts: [],
+      newAccounts: [],
+      creator: null,
+      hud: null,
+      activeView: 'accounts',
+      newSearch: '',
       stats: null,
+      healthcheck: null,
       statusFilter: '',
       search: '',
       onlyMyth: false,
+      onlyHealthAlerts: false,
       sortBy: 'sync',
       modalOpen: false,
+      healthPollTimer: null,
+      creatorImapTimer: null,
+      lastCreatorDraftKey: null,
+      lastCreatorAutoCookie: '',
+      creatorCookieEdited: false,
+      autoRotate: null,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -1028,10 +1676,20 @@
       $('stPronta').textContent = by.pronta ?? 0;
       $('stAnunciada').textContent = `${by.anunciada ?? 0} anunciadas`;
       $('stVendida').textContent = by.vendida ?? 0;
+      $('stBanida').textContent = by.banida ?? 0;
+      const alertCnt = stats.health_alerts ?? 0;
+      $('stHealthAlerts').textContent = `${alertCnt} alerta(s) de saúde`;
       $('stMythFruits').textContent = stats.total_mythical_fruits ?? 0;
       $('stMythItems').textContent = stats.total_mythical_items ?? 0;
       $('stWithMyth').textContent = `${withMyth} contas com míticos`;
       $('stSyncLast').textContent = stats.last_sync_at ? `Último sync ${fmtAgo(stats.last_sync_at)}` : 'Sem sync ainda';
+      $('tabAccountsCount').textContent = total;
+      if (stats.new_accounts_total != null) {
+        $('tabNewAccountsCount').textContent = stats.new_accounts_total;
+      }
+      if (stats.email_queue && stats.email_queue.available != null) {
+        $('tabCreatorQueue').textContent = `${stats.email_queue.available} e-mails`;
+      }
     }
 
     function renderInbox(inbox) {
@@ -1046,6 +1704,107 @@
           + (pending ? ` · ${pending} pendente(s)` : '');
       } else {
         $('inboxRecent').textContent = pending ? ` · ${pending} pendente(s)` : ' · Nenhum .txt importado ainda';
+      }
+    }
+
+    const HEALTH_LABELS = {
+      ativa: 'Ativa',
+      banida: 'Banida',
+      moderada: 'Moderada',
+      cookie_invalido: 'Cookie Inválido',
+      erro: 'Erro Check',
+    };
+
+    function formatHealthBadge(acc) {
+      const hs = acc.health_status || '';
+      const tip = [acc.health_detail || '', acc.health_checked_at ? `Checada ${fmtAgo(acc.health_checked_at)} (${acc.health_checked_at})` : '']
+        .filter(Boolean)
+        .join(' · ');
+      if (!hs) {
+        if (acc.status === 'pronta' || acc.status === 'anunciada') {
+          return `<span class="badge h-unchecked" title="Ainda não verificada pelo healthcheck">não checada</span>`;
+        }
+        return '';
+      }
+      const lbl = HEALTH_LABELS[hs] || hs;
+      const ago = acc.health_checked_at ? ` · ${fmtAgo(acc.health_checked_at)}` : '';
+      return `<span class="badge h-${escapeHtml(hs)}" title="${escapeHtml(tip)}">${escapeHtml(lbl)}${escapeHtml(ago)}</span>`;
+    }
+
+    function renderHealthBar(hc) {
+      if (!hc) return;
+      state.healthcheck = hc;
+      const bar = $('healthBar');
+      const txt = $('healthSummaryText');
+      const btnAlert = $('btnFilterAlerts');
+      const btnHdr = $('btnRunHealth');
+      const btnBar = $('btnHealthBarRun');
+      const cfg = hc.config || {};
+      const running = Boolean(hc.running);
+      const alerts = Number(hc.alert_count || 0);
+
+      btnHdr.disabled = running;
+      btnBar.disabled = running;
+
+      if (running) {
+        const prog = hc.progress || {};
+        const done = prog.completed ?? 0;
+        const tot = prog.total ?? 0;
+        const cur = prog.current_username ? ` (${prog.current_username})` : '';
+        btnHdr.textContent = `Checando ${done}/${tot}...`;
+        btnBar.textContent = `Checando ${done}/${tot}...`;
+        txt.textContent = `Verificação em andamento: ${done}/${tot}${cur}`;
+        scheduleHealthFastPoll();
+      } else {
+        btnHdr.textContent = 'Checar Saúde';
+        btnBar.textContent = 'Checar agora';
+        stopHealthFastPoll();
+        const parts = [];
+        parts.push(cfg.enabled ? `ativo às ${cfg.schedule_time || '09:00'} BRT` : 'agendamento pausado');
+        parts.push(`${hc.eligible_count ?? 0} em pronta/anunciada`);
+        if (hc.last_batch_run && hc.last_batch_run.finished_at) {
+          const r = hc.last_batch_run;
+          parts.push(`último ${fmtAgo(r.finished_at)} (${r.active_count} OK, ${r.banned_count} ban, ${r.moderated_count} mod, ${r.invalid_cookie_count} cookie)`);
+        } else {
+          parts.push('nenhuma checagem em lote ainda');
+        }
+        if (hc.next_run_at && cfg.enabled) {
+          parts.push(`próximo: ${hc.next_run_at.slice(0, 16).replace('T', ' ')}`);
+        }
+        txt.textContent = parts.join(' · ');
+      }
+
+      if (alerts > 0) {
+        bar.classList.add('has-alerts');
+        btnAlert.style.display = 'inline-flex';
+        btnAlert.textContent = `Ver ${alerts} alerta(s)`;
+      } else {
+        bar.classList.remove('has-alerts');
+        btnAlert.style.display = 'none';
+      }
+    }
+
+    function scheduleHealthFastPoll() {
+      if (state.healthPollTimer) return;
+      state.healthPollTimer = setInterval(async () => {
+        try {
+          const res = await api('/api/healthcheck/status');
+          const wasRunning = Boolean(state.healthcheck && state.healthcheck.running);
+          renderHealthBar(res.healthcheck);
+          if (wasRunning && !res.healthcheck.running) {
+            await loadAccounts();
+            showToast('Healthcheck concluído!');
+          }
+        } catch (_err) {
+          // silencioso
+        }
+      }, 1500);
+    }
+
+    function stopHealthFastPoll() {
+      if (state.healthPollTimer) {
+        clearInterval(state.healthPollTimer);
+        state.healthPollTimer = null;
       }
     }
 
@@ -1065,6 +1824,13 @@
         const vmBadge = acc.vm_label
           ? `<span class="badge b-vm">${escapeHtml(acc.vm_label)}</span>`
           : '';
+        const healthBadge = formatHealthBadge(acc);
+        const hs = acc.health_status || '';
+        let healthDetailHtml = '';
+        if (hs && hs !== 'ativa' && acc.health_detail) {
+          const dCls = hs === 'banida' ? '' : (hs === 'erro' ? 'muted' : 'warn');
+          healthDetailHtml = `<div class="health-detail-line ${dCls}" title="${escapeHtml(acc.health_detail)}">${escapeHtml(acc.health_detail)}</div>`;
+        }
 
         const raceDisplay = formatRaceDisplay(acc);
         const styleTxt = acc.fighting_style
@@ -1095,10 +1861,14 @@
                   <option value="pronta" ${acc.status === 'pronta' ? 'selected' : ''}>Pronta</option>
                   <option value="anunciada" ${acc.status === 'anunciada' ? 'selected' : ''}>Anunciada</option>
                   <option value="vendida" ${acc.status === 'vendida' ? 'selected' : ''}>Vendida</option>
+                  <option value="banida" ${acc.status === 'banida' ? 'selected' : ''}>Banida</option>
                 </select>
                 ${syncBadge}
+                ${healthBadge}
               </div>
+              ${healthDetailHtml}
               ${acc.notes ? `<div class="sub-line" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(acc.notes)}">📝 ${escapeHtml(acc.notes)}</div>` : ''}
+              ${acc.webmail_link ? `<div class="sub-line" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px;" title="${escapeHtml(acc.webmail_link)}">🔗 <a href="${escapeHtml(acc.webmail_link)}" target="_blank" rel="noopener">Link webmail</a> <button class="btn btn-xs" data-copy-webmail="${acc.id}">Copiar</button></div>` : `<div class="sub-line"><button class="btn btn-xs" data-gen-webmail="${acc.id}">Gerar link webmail</button></div>`}
             </td>
             <td>
               <div class="lvl-big">Lv ${acc.level != null ? fmtNum(acc.level) : '—'}</div>
@@ -1109,6 +1879,7 @@
             <td>${itemsHtml}</td>
             <td class="col-actions">
               <div class="actions-cell">
+                <button class="btn btn-xs" data-check="${acc.id}" title="Checar saúde desta conta agora">Checar</button>
                 <button class="btn btn-xs" data-edit="${acc.id}">Editar / Ver</button>
                 <button class="btn btn-xs btn-danger" data-del="${acc.id}">Excluir</button>
               </div>
@@ -1141,10 +1912,56 @@
         };
       });
 
+      document.querySelectorAll('[data-check]').forEach((btn) => {
+        btn.onclick = async () => {
+          const id = Number(btn.dataset.check);
+          const acc = findAccount(id);
+          btn.disabled = true;
+          btn.textContent = '...';
+          try {
+            const res = await api('/api/healthcheck/run', {
+              method: 'POST',
+              body: JSON.stringify({ account_id: id }),
+            });
+            if (res.healthcheck) renderHealthBar(res.healthcheck);
+            const r = res.result || {};
+            const lbl = HEALTH_LABELS[r.health_status] || r.health_status || 'ok';
+            showToast(`${acc ? acc.username : 'Conta'}: ${lbl}${r.moved_to_banned ? ' (movida para banida)' : ''}`);
+            await loadAccounts();
+          } catch (err) {
+            showToast(`Erro ao checar: ${err.message}`);
+            btn.disabled = false;
+            btn.textContent = 'Checar';
+          }
+        };
+      });
+
       document.querySelectorAll('[data-edit]').forEach((btn) => {
         btn.onclick = () => {
           const acc = findAccount(btn.dataset.edit);
           if (acc) openAccountModal(acc);
+        };
+      });
+
+      document.querySelectorAll('[data-copy-webmail]').forEach((btn) => {
+        btn.onclick = () => {
+          const acc = findAccount(btn.dataset.copyWebmail);
+          if (acc) copyText(acc.webmail_link, 'Link webmail');
+        };
+      });
+
+      document.querySelectorAll('[data-gen-webmail]').forEach((btn) => {
+        btn.onclick = async () => {
+          const id = Number(btn.dataset.genWebmail);
+          btn.disabled = true;
+          try {
+            await api(`/api/accounts/${id}/webmail-link`, { method: 'POST', body: '{}' });
+            showToast('Link webmail gerado!');
+            await loadAccounts();
+          } catch (err) {
+            btn.disabled = false;
+            showToast(err.message);
+          }
         };
       });
 
@@ -1167,6 +1984,7 @@
     async function loadAccounts() {
       const qs = new URLSearchParams();
       if (state.statusFilter) qs.set('status', state.statusFilter);
+      if (state.onlyHealthAlerts) qs.set('health', 'alerts');
       if (state.search.trim()) qs.set('q', state.search.trim());
       if (state.onlyMyth) qs.set('mythical', '1');
       try {
@@ -1182,6 +2000,133 @@
         $('liveDot').style.boxShadow = '0 0 12px var(--myth)';
         showToast(`Falha ao carregar: ${err.message}`);
       }
+    }
+
+    async function loadAutoRotateConfig() {
+      try {
+        const data = await api('/api/auto-rotate/config');
+        renderAutoRotateBtn(data.config);
+      } catch (_err) {
+        // Silencioso
+      }
+    }
+
+    function renderAutoRotateBtn(cfg) {
+      if (!cfg) return;
+      state.autoRotate = cfg;
+      const btn = $('btnAutoRotateConfig');
+      if (!btn) return;
+      if (!cfg.enabled) {
+        btn.textContent = 'Meta: Pausada';
+        btn.title = 'Troca automática pausada — clique para configurar';
+        return;
+      }
+      const ghm = cfg.require_godhuman ? ' + GHM' : '';
+      btn.textContent = `Meta: Lv ${fmtNum(cfg.target_level ?? 2800)}${ghm}`;
+      btn.title = `Ativa: ao bater Lv ${cfg.target_level ?? 2800}${ghm}, move para Pronta${cfg.auto_pull_next ? ' e puxa do Estoque' : ''}`;
+    }
+
+    async function openAutoRotateModal() {
+      state.modalOpen = true;
+      $('arModalStatus').textContent = 'Carregando...';
+      $('autoRotateModal').classList.add('open');
+      try {
+        const data = await api('/api/auto-rotate/config');
+        const cfg = data.config || {};
+        renderAutoRotateBtn(cfg);
+        $('arEnabled').checked = Boolean(cfg.enabled);
+        $('arTargetLevel').value = cfg.target_level ?? 2800;
+        $('arRequireGodhuman').checked = Boolean(cfg.require_godhuman);
+        $('arAutoPullNext').checked = Boolean(cfg.auto_pull_next);
+        $('arModalStatus').textContent = cfg.enabled
+          ? 'Ao salvar, contas em Upando que já bateram a meta também serão movidas para Pronta.'
+          : 'Auto-troca desativada no momento.';
+      } catch (err) {
+        $('arModalStatus').textContent = `Erro: ${err.message}`;
+      }
+    }
+
+    function closeAutoRotateModal() {
+      state.modalOpen = false;
+      $('autoRotateModal').classList.remove('open');
+    }
+
+    async function loadHealthStatus() {
+      try {
+        const data = await api('/api/healthcheck/status');
+        renderHealthBar(data.healthcheck);
+      } catch (_err) {
+        // Silencioso no polling periódico
+      }
+    }
+
+    async function runHealthBatch() {
+      try {
+        const res = await api('/api/healthcheck/run', { method: 'POST', body: '{}' });
+        if (res.healthcheck) renderHealthBar(res.healthcheck);
+        if (res.already_running) {
+          showToast('Já existe uma checagem de saúde em andamento.');
+        } else {
+          showToast('Checagem de saúde iniciada em segundo plano!');
+          scheduleHealthFastPoll();
+        }
+      } catch (err) {
+        showToast(`Falha ao iniciar healthcheck: ${err.message}`);
+      }
+    }
+
+    async function openHealthModal() {
+      state.modalOpen = true;
+      $('hcModalStatus').textContent = 'Carregando...';
+      $('healthModal').classList.add('open');
+      try {
+        const res = await api('/api/healthcheck/status');
+        const hc = res.healthcheck || {};
+        renderHealthBar(hc);
+        const cfg = hc.config || {};
+        $('hcEnabled').checked = Boolean(cfg.enabled);
+        $('hcTime').value = cfg.schedule_time || '09:00';
+        $('hcCatchup').value = cfg.catchup_hours ?? 24;
+        $('hcJitterMin').value = cfg.jitter_min_seconds ?? 1.5;
+        $('hcJitterMax').value = cfg.jitter_max_seconds ?? 4.0;
+        $('hcWebhook').value = cfg.discord_webhook_url || '';
+        $('hcWebhook').type = 'password';
+        $('hcDailySummary').checked = Boolean(cfg.discord_notify_daily_summary);
+        $('hcMacosNotify').checked = Boolean(cfg.macos_notifications);
+
+        $('hcLaunchdInfo').innerHTML = hc.launchd_installed
+          ? 'Agente <code>launchd</code> do macOS: <strong style="color:var(--ok);">instalado</strong> (para atualizar horário: <code>python3 -m panel.healthcheck --install-launchd</code>).'
+          : 'Para rodar também com o painel fechado no Mac: <code>python3 -m panel.healthcheck --install-launchd</code>';
+
+        const runs = hc.recent_runs || [];
+        const tbody = $('hcRunsBody');
+        if (!runs.length) {
+          tbody.innerHTML = '<tr><td colspan="8" class="subtitle" style="text-align:center; padding:12px;">Nenhuma execução registrada ainda.</td></tr>';
+        } else {
+          tbody.innerHTML = runs.slice(0, 10).map((r) => `
+            <tr>
+              <td class="mono">${escapeHtml((r.finished_at || r.started_at || '').slice(0, 19).replace('T', ' '))}</td>
+              <td>${escapeHtml(r.trigger || '-')}</td>
+              <td>${r.total_checked ?? 0}</td>
+              <td style="color:var(--ok);">${r.active_count ?? 0}</td>
+              <td style="color:#f87171;">${r.banned_count ?? 0}</td>
+              <td style="color:#fdba74;">${r.moderated_count ?? 0}</td>
+              <td style="color:#fde047;">${r.invalid_cookie_count ?? 0}</td>
+              <td>${r.error_count ?? 0}</td>
+            </tr>
+          `).join('');
+        }
+        $('hcModalStatus').textContent = hc.next_run_at && cfg.enabled
+          ? `Próxima execução agendada: ${hc.next_run_at.slice(0, 16).replace('T', ' ')}`
+          : 'Agendamento diário desativado.';
+      } catch (err) {
+        $('hcModalStatus').textContent = `Erro: ${err.message}`;
+      }
+    }
+
+    function closeHealthModal() {
+      state.modalOpen = false;
+      $('healthModal').classList.remove('open');
     }
 
     async function loadInbox() {
@@ -1243,6 +2188,15 @@
         extraEl.style.display = 'block';
       } else {
         extraEl.style.display = 'none';
+      }
+
+      const healthEl = $('fHealthReadonly');
+      if (acc && acc.health_status) {
+        const lbl = HEALTH_LABELS[acc.health_status] || acc.health_status;
+        healthEl.textContent = `Healthcheck: ${lbl}${acc.health_checked_at ? ` (${acc.health_checked_at})` : ''}${acc.health_detail ? ` — ${acc.health_detail}` : ''}`;
+        healthEl.style.display = 'block';
+      } else {
+        healthEl.style.display = 'none';
       }
 
       $('modalMeta').textContent = acc && acc.last_sync_at
@@ -1314,6 +2268,63 @@
       }
     };
 
+    $('btnRunHealth').onclick = runHealthBatch;
+    $('btnHealthBarRun').onclick = runHealthBatch;
+    $('btnHealthConfig').onclick = openHealthModal;
+    $('btnCloseHealth').onclick = closeHealthModal;
+    $('btnCancelHealth').onclick = closeHealthModal;
+    $('btnFilterAlerts').onclick = () => {
+      state.onlyHealthAlerts = true;
+      $('chkHealthAlerts').checked = true;
+      state.statusFilter = '';
+      $('statusTabs').querySelectorAll('.tab').forEach((b) => {
+        b.classList.toggle('active', (b.dataset.status || '') === '');
+      });
+      loadAccounts();
+    };
+
+    $('btnTestWebhook').onclick = async () => {
+      const url = $('hcWebhook').value.trim();
+      if (!url) {
+        showToast('Cole a URL do Discord Webhook primeiro.');
+        return;
+      }
+      try {
+        await api('/api/healthcheck/test-webhook', {
+          method: 'POST',
+          body: JSON.stringify({ discord_webhook_url: url }),
+        });
+        showToast('Mensagem de teste enviada ao Discord!');
+      } catch (err) {
+        showToast(`Erro no webhook: ${err.message}`);
+      }
+    };
+
+    $('healthConfigForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const payload = {
+        enabled: $('hcEnabled').checked,
+        schedule_time: $('hcTime').value || '09:00',
+        catchup_hours: Number($('hcCatchup').value || 24),
+        jitter_min_seconds: Number($('hcJitterMin').value || 0),
+        jitter_max_seconds: Number($('hcJitterMax').value || 0),
+        discord_webhook_url: $('hcWebhook').value.trim(),
+        discord_notify_daily_summary: $('hcDailySummary').checked,
+        macos_notifications: $('hcMacosNotify').checked,
+      };
+      try {
+        const res = await api('/api/healthcheck/config', {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        if (res.healthcheck) renderHealthBar(res.healthcheck);
+        showToast('Configuração do Healthcheck salva!');
+        closeHealthModal();
+      } catch (err) {
+        showToast(`Erro ao salvar: ${err.message}`);
+      }
+    };
+
     $('btnScanInbox').onclick = scanInbox;
     $('btnNew').onclick = () => openAccountModal(null);
     $('btnCloseModal').onclick = closeAccountModal;
@@ -1321,7 +2332,595 @@
     $('btnRefresh').onclick = () => {
       loadAccounts();
       loadInbox();
+      loadHealthStatus();
+      loadCreatorState();
+      if (state.activeView === 'creator') loadNewAccounts();
     };
+
+    // ==================== Criador Integrado, Barra Flutuante & Contas Novas ====================
+
+    function setActiveView(view) {
+      state.activeView = view === 'creator' ? 'creator' : 'accounts';
+      $('viewTabs').querySelectorAll('.view-tab').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.view === state.activeView);
+      });
+      $('accountsView').style.display = state.activeView === 'accounts' ? 'block' : 'none';
+      $('creatorView').style.display = state.activeView === 'creator' ? 'block' : 'none';
+      if (state.activeView === 'creator') {
+        loadCreatorState();
+        loadNewAccounts();
+      } else {
+        loadAccounts();
+      }
+    }
+
+    $('viewTabs').querySelectorAll('.view-tab').forEach((btn) => {
+      btn.onclick = () => setActiveView(btn.dataset.view);
+    });
+
+    async function openFloatingHud() {
+      const btn = $('btnOpenFloatingHud');
+      const btn2 = $('btnCrOpenHud');
+      btn.disabled = true;
+      if (btn2) btn2.disabled = true;
+      const prevTxt = btn.textContent;
+      btn.textContent = 'Abrindo barra...';
+      try {
+        const res = await api('/api/creator/hud/open', { method: 'POST', body: '{}' });
+        showToast(res.focused ? 'Barra Flutuante trazida para frente!' : 'Barra Flutuante aberta (sempre no topo)!');
+      } catch (err) {
+        showToast(`Erro ao abrir Barra Flutuante: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevTxt;
+        if (btn2) btn2.disabled = false;
+      }
+    }
+
+    $('btnOpenFloatingHud').onclick = openFloatingHud;
+    $('btnCrOpenHud').onclick = openFloatingHud;
+
+    function updateCreatorRoutePill() {
+      const hasCookie = Boolean(($('crCookie').value || '').trim());
+      const pill = $('crRoutePill');
+      if (hasCookie) {
+        pill.classList.add('stock');
+        pill.textContent = 'Com cookie -> salva direto no ESTOQUE (pronta p/ VM)';
+      } else {
+        pill.classList.remove('stock');
+        pill.textContent = 'Sem cookie -> salva em Contas Novas';
+      }
+    }
+
+    function renderCreator(cr) {
+      const prevSavedCount = Number((state.creator && state.creator.saved_session_count) || 0);
+      state.creator = cr || null;
+      if (!cr) return;
+      if (Number(cr.saved_session_count || 0) > prevSavedCount) {
+        loadAccounts();
+        loadNewAccounts();
+      }
+      const b = cr.bridge || {};
+      const ap = cr.autopilot || {};
+      const apEnabled = Boolean(ap.enabled);
+      const apPhase = String(ap.phase || 'idle');
+      const apPhaseMap = {
+        idle: ['Desligado', 'badge h-unchecked'],
+        preparing: ['Limpando / Abrindo cadastro', 'badge b-upando'],
+        filling_signup: ['Preenchendo cadastro', 'badge b-upando'],
+        waiting_challenge: ['Aguardando você resolver desafio', 'badge b-pausada'],
+        adding_email: ['Vinculando e-mail', 'badge b-upando'],
+        waiting_imap: ['Lendo IMAP...', 'badge b-upando'],
+        verifying_email: ['Verificando e-mail', 'badge b-upando'],
+        finalizing: ['Salvando no ESTOQUE', 'badge b-pronta'],
+        paused_error: ['Pausado (erro)', 'badge b-banida'],
+      };
+      const [apLbl, apCls] = apPhaseMap[apPhase] || [apPhase, 'badge h-unchecked'];
+      if ($('crAutopilotPhase')) {
+        $('crAutopilotPhase').textContent = apEnabled ? `${apLbl} · ${ap.completed_in_run || 0} feitas` : apLbl;
+        $('crAutopilotPhase').className = apCls;
+        $('btnCrAutopilot').textContent = apEnabled ? 'Parar Piloto Auto' : 'Iniciar Piloto Auto';
+        $('btnCrAutopilot').className = apEnabled ? 'btn btn-xs btn-danger' : 'btn btn-xs btn-emerald';
+        $('btnCrApRetry').style.display = apEnabled && apPhase === 'paused_error' ? 'inline-flex' : 'none';
+        $('btnCrApSkipEmail').style.display =
+          apEnabled && Boolean(b.has_fresh_cookie) && ['adding_email', 'waiting_imap', 'verifying_email', 'paused_error'].includes(apPhase)
+            ? 'inline-flex'
+            : 'none';
+      }
+      const badge = $('crBridgeBadge');
+      const btnInst = $('btnCrInstallExt');
+      if (b.connected) {
+        badge.className = 'badge b-pronta';
+        badge.textContent = b.has_fresh_cookie
+          ? `Chrome OK · Cookie auto (${b.cookie_length}c)`
+          : 'Chrome Ext: conectado';
+        btnInst.style.display = 'none';
+      } else {
+        badge.className = 'badge h-unchecked';
+        badge.textContent = 'Chrome Ext: offline';
+        btnInst.style.display = 'inline-flex';
+      }
+      const freshCookie = String(b.fresh_cookie || '').trim();
+      if (freshCookie && freshCookie !== state.lastCreatorAutoCookie && (!state.creatorCookieEdited || !$('crCookie').value.trim())) {
+        $('crCookie').value = freshCookie;
+        state.lastCreatorAutoCookie = freshCookie;
+        state.creatorCookieEdited = false;
+        updateCreatorRoutePill();
+      } else if (!freshCookie && state.lastCreatorAutoCookie && $('crCookie').value.trim() === state.lastCreatorAutoCookie && !state.creatorCookieEdited) {
+        $('crCookie').value = '';
+        state.lastCreatorAutoCookie = '';
+        updateCreatorRoutePill();
+      }
+
+      const avail = Number(cr.queue_available || 0);
+      const saved = Number(cr.saved_session_count || 0);
+      $('crQueuePill').textContent = `Fila: ${avail} disponível(is)`;
+      $('crSessionPill').textContent = `Sessão: ${saved} (${cr.saved_stock_count || 0} estoque · ${cr.saved_new_count || 0} novas)`;
+      $('tabCreatorQueue').textContent = `${avail} e-mails`;
+      if (cr.new_accounts_total != null) {
+        $('tabNewAccountsCount').textContent = cr.new_accounts_total;
+      }
+      $('btnCrResetSkipped').style.display = (cr.skipped_count || 0) > 0 ? 'inline-flex' : 'none';
+
+      const stEl = $('crStatus');
+      stEl.textContent = cr.status || 'Pronto';
+      stEl.className = 'creator-status' + (cr.status_kind ? ` ${cr.status_kind}` : '');
+
+      if (!cr.has_draft) {
+        $('crTitle').textContent = 'Criador de Contas — Fila vazia';
+        $('crEmptyBox').style.display = 'block';
+        $('crFieldsWrap').style.display = 'none';
+        stopCreatorImapPoll();
+        return;
+      }
+
+      $('crEmptyBox').style.display = 'none';
+      $('crFieldsWrap').style.display = 'flex';
+      $('crTitle').textContent = cr.email_id === 'avulsa'
+        ? 'Criador de Contas — Avulsa (sem e-mail)'
+        : `Criador de Contas — E-mail #${cr.email_id}`;
+
+      const draftKey = `${cr.queue_id ?? 'avulsa'}:${cr.email || ''}:${cr.birth_date || ''}`;
+      const switched = state.lastCreatorDraftKey !== draftKey;
+      state.lastCreatorDraftKey = draftKey;
+
+      if (switched || document.activeElement !== $('crUsername')) $('crUsername').value = cr.username || '';
+      if (switched || document.activeElement !== $('crPassword')) $('crPassword').value = cr.password || '';
+      if (switched) {
+        state.creatorCookieEdited = false;
+        const fresh = String((cr.bridge && cr.bridge.fresh_cookie) || '').trim();
+        $('crCookie').value = fresh;
+        state.lastCreatorAutoCookie = fresh;
+        updateCreatorRoutePill();
+      }
+      $('crBirth').value = cr.birth_date_human ? `${cr.birth_date} (${cr.birth_date_human})` : (cr.birth_date || '');
+      $('crEmail').value = cr.email || '';
+
+      const imapBusy = Boolean(cr.imap_busy);
+      const hasEmail = Boolean(cr.has_email);
+      $('btnCrImap').disabled = imapBusy || !hasEmail;
+      $('btnCrImap').textContent = imapBusy ? 'Lendo IMAP...' : 'Ler IMAP';
+      if (imapBusy || apEnabled) startCreatorImapPoll();
+      else stopCreatorImapPoll();
+
+      const hasCode = Boolean(cr.code);
+      const hasLink = Boolean(cr.verify_url);
+      $('crImapBox').classList.toggle('show', hasCode || hasLink);
+      $('crCodeRow').style.display = hasCode ? 'flex' : 'none';
+      $('crLinkRow').style.display = hasLink ? 'flex' : 'none';
+      $('crCodeVal').textContent = cr.code || '';
+      $('crLinkVal').textContent = cr.verify_url || '';
+    }
+
+    function startCreatorImapPoll() {
+      if (state.creatorImapTimer) return;
+      state.creatorImapTimer = setInterval(() => {
+        loadCreatorState();
+      }, 1500);
+    }
+
+    function stopCreatorImapPoll() {
+      if (state.creatorImapTimer) {
+        clearInterval(state.creatorImapTimer);
+        state.creatorImapTimer = null;
+      }
+    }
+
+    async function loadCreatorState() {
+      try {
+        const res = await api('/api/creator/state');
+        state.hud = res.hud || null;
+        renderCreator(res.creator);
+      } catch (_err) {
+        // silencioso
+      }
+    }
+
+    async function runCreatorAction(action, extra = {}) {
+      const payload = {
+        action,
+        username: $('crUsername').value.trim(),
+        password: $('crPassword').value.trim(),
+        cookie: $('crCookie').value.trim(),
+        ...extra,
+      };
+      try {
+        const res = await api('/api/creator/action', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        renderCreator(res.creator);
+        if (action === 'finalize') {
+          $('crCookie').value = '';
+          updateCreatorRoutePill();
+          const last = res.creator && res.creator.last_saved;
+          if (last) {
+            showToast(
+              last.destination === 'estoque'
+                ? `${last.username} salva direto no ESTOQUE!`
+                : `${last.username} salva em Contas Novas!`,
+            );
+          }
+          await Promise.all([loadAccounts(), loadNewAccounts()]);
+        }
+      } catch (err) {
+        showToast(`Erro no criador: ${err.message}`);
+      }
+    }
+
+    $('crCookie').addEventListener('input', () => {
+      state.creatorCookieEdited = true;
+      updateCreatorRoutePill();
+    });
+    $('btnCrPullCookie').onclick = async () => {
+      state.creatorCookieEdited = false;
+      state.lastCreatorAutoCookie = '';
+      await runCreatorAction('pull_cookie');
+    };
+    $('btnCrClearCookies').onclick = async () => {
+      await runCreatorAction('clear_cookies', { open_signup: true });
+      $('crCookie').value = '';
+      state.lastCreatorAutoCookie = '';
+      state.creatorCookieEdited = false;
+      updateCreatorRoutePill();
+    };
+    $('btnCrInstallExt').onclick = async () => {
+      try {
+        const res = await api('/api/creator/bridge/open-extension-folder', { method: 'POST', body: '{}' });
+        if (res.extension_dir) await copyText(res.extension_dir, 'Caminho da extensão');
+        showToast('Pasta panel/chrome_extension aberta! Carregue sem compactação em chrome://extensions.');
+      } catch (err) {
+        showToast(`Erro: ${err.message}`);
+      }
+    };
+    $('btnCrPasteCookie').onclick = async () => {
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (txt && txt.trim()) {
+          $('crCookie').value = txt.trim();
+          state.creatorCookieEdited = true;
+          updateCreatorRoutePill();
+          showToast('Cookie colado!');
+        } else {
+          showToast('Área de transferência vazia.');
+        }
+      } catch (_err) {
+        $('crCookie').focus();
+        showToast('Use Cmd+V no campo Cookie.');
+      }
+    };
+    $('btnCrCopyBirth').onclick = () => copyText((state.creator && state.creator.birth_date) || $('crBirth').value, 'Nascimento');
+    $('btnCrOpenRoblox').onclick = () => {
+      const url = (state.creator && state.creator.signup_url) || 'https://www.roblox.com/CreateAccount';
+      window.open(url, '_blank', 'noopener');
+    };
+    $('btnCrRegen').onclick = () => runCreatorAction('regen');
+    $('btnCrImap').onclick = () => runCreatorAction('poll_imap');
+    $('btnCrAutopilot').onclick = () => {
+      const enabled = Boolean(state.creator && state.creator.autopilot && state.creator.autopilot.enabled);
+      if (enabled) return runCreatorAction('autopilot_stop');
+      return runCreatorAction('autopilot_start', {
+        verify_email: $('chkCrAutoVerifyEmail').checked,
+        auto_continue: true,
+        clear_first: true,
+      });
+    };
+    $('btnCrApRetry').onclick = () => runCreatorAction('autopilot_retry');
+    $('btnCrApSkipEmail').onclick = () => runCreatorAction('autopilot_skip_email');
+    $('btnCrSkip').onclick = () => runCreatorAction('skip');
+    $('btnCrFinalize').onclick = () => {
+      const clearAfter = $('chkCrClearAfter').checked;
+      state.creatorCookieEdited = false;
+      state.lastCreatorAutoCookie = '';
+      return runCreatorAction('finalize', { clear_cookies_after: clearAfter });
+    };
+    $('btnCrResetSkipped').onclick = () => runCreatorAction('reset_skipped');
+    $('btnCrEmptyStandalone').onclick = () => runCreatorAction('new_without_email');
+    $('btnCrCopyCode').onclick = () => copyText((state.creator && state.creator.code) || '', 'Código IMAP');
+    $('btnCrCopyLink').onclick = () => copyText((state.creator && state.creator.verify_url) || '', 'Link IMAP');
+    $('btnCrOpenLink').onclick = () => {
+      if (state.creator && state.creator.verify_url) {
+        window.open(state.creator.verify_url, '_blank', 'noopener');
+      }
+    };
+
+    async function loadNewAccounts() {
+      try {
+        const qs = state.newSearch ? `?q=${encodeURIComponent(state.newSearch)}` : '';
+        const res = await api(`/api/new_accounts${qs}`);
+        state.newAccounts = res.new_accounts || [];
+        $('tabNewAccountsCount').textContent = res.total ?? state.newAccounts.length;
+        renderNewAccountsTable();
+      } catch (_err) {
+        // silencioso
+      }
+    }
+
+    function renderNewAccountsTable() {
+      const tbody = $('newAccountsTbody');
+      const items = state.newAccounts || [];
+      if (!items.length) {
+        tbody.innerHTML = '<tr><td colspan="4" class="empty">Nenhuma conta pendente em Contas Novas. Contas criadas com cookie já entram direto no Estoque.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = items.map((na) => {
+        const eidBadge = na.email_id ? `<span class="badge b-vm">#${escapeHtml(na.email_id)}</span>` : '';
+        const cookieBadge = na.has_cookie
+          ? '<span class="badge b-pronta">Cookie OK</span>'
+          : '<span class="badge h-cookie_invalido">Sem Cookie</span>';
+        return `
+          <tr>
+            <td>
+              <div class="acc-name">${escapeHtml(na.username)} ${eidBadge}</div>
+              <div class="acc-meta">
+                <span class="badge b-estoque">${escapeHtml(na.status || 'Sem Cookie')}</span>
+                <span class="subtitle">${escapeHtml(na.created_at || '')}</span>
+              </div>
+              ${na.notes ? `<div class="sub-line">📝 ${escapeHtml(na.notes)}</div>` : ''}
+            </td>
+            <td>
+              <div class="mono" style="font-size:12px;">${escapeHtml(na.email || '—')}</div>
+              <div class="acc-meta" style="margin-top:6px;">
+                <button class="btn btn-xs" data-na-copy-user="${na.id}">Copiar User</button>
+                <button class="btn btn-xs" data-na-copy-pass="${na.id}">Copiar Senha</button>
+                <button class="btn btn-xs" data-na-copy-combo="${na.id}">Copiar U:P:C</button>
+              </div>
+            </td>
+            <td>
+              <div>${cookieBadge}</div>
+              <div class="sub-line" style="margin-top:4px;">${escapeHtml(na.instance || 'Criador Integrado')}</div>
+            </td>
+            <td class="col-actions">
+              <div class="actions-cell">
+                <button class="btn btn-xs" data-na-edit="${na.id}">${na.has_cookie ? 'Editar' : '+ Cookie'}</button>
+                <button class="btn btn-xs btn-emerald" data-na-promote="${na.id}">Promover p/ Estoque</button>
+                <button class="btn btn-xs btn-danger" data-na-del="${na.id}">Excluir</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      const findNa = (id) => state.newAccounts.find((x) => Number(x.id) === Number(id));
+      tbody.querySelectorAll('[data-na-copy-user]').forEach((b) => {
+        b.onclick = () => { const x = findNa(b.dataset.naCopyUser); if (x) copyText(x.username, 'Usuário'); };
+      });
+      tbody.querySelectorAll('[data-na-copy-pass]').forEach((b) => {
+        b.onclick = () => { const x = findNa(b.dataset.naCopyPass); if (x) copyText(x.password, 'Senha'); };
+      });
+      tbody.querySelectorAll('[data-na-copy-combo]').forEach((b) => {
+        b.onclick = () => {
+          const x = findNa(b.dataset.naCopyCombo);
+          if (!x) return;
+          const parts = [x.username, x.password, x.cookie].filter((v, i) => i < 2 || v);
+          copyText(parts.join(':'), 'user:pass:cookie');
+        };
+      });
+      tbody.querySelectorAll('[data-na-edit]').forEach((b) => {
+        b.onclick = () => { const x = findNa(b.dataset.naEdit); if (x) openNewAccountModal(x); };
+      });
+      tbody.querySelectorAll('[data-na-promote]').forEach((b) => {
+        b.onclick = async () => {
+          const x = findNa(b.dataset.naPromote);
+          if (!x) return;
+          try {
+            await api(`/api/new_accounts/${x.id}/promote`, {
+              method: 'POST',
+              body: JSON.stringify({ status: 'estoque', remove_from_new: true }),
+            });
+            showToast(`${x.username} promovida para ESTOQUE!`);
+            await Promise.all([loadNewAccounts(), loadAccounts(), loadCreatorState()]);
+          } catch (err) {
+            showToast(`Erro ao promover: ${err.message}`);
+          }
+        };
+      });
+      tbody.querySelectorAll('[data-na-del]').forEach((b) => {
+        b.onclick = async () => {
+          const x = findNa(b.dataset.naDel);
+          if (!x || !confirm(`Remover "${x.username}" de Contas Novas?`)) return;
+          try {
+            await api(`/api/new_accounts/${x.id}`, { method: 'DELETE' });
+            showToast(`${x.username} removida.`);
+            await Promise.all([loadNewAccounts(), loadCreatorState()]);
+          } catch (err) {
+            showToast(`Erro ao excluir: ${err.message}`);
+          }
+        };
+      });
+    }
+
+    function openNewAccountModal(na) {
+      state.modalOpen = true;
+      $('naId').value = na.id;
+      $('naModalTitle').textContent = `Conta Nova — ${na.username}`;
+      $('naUsername').value = na.username || '';
+      $('naPassword').value = na.password || '';
+      $('naEmail').value = na.email || '';
+      $('naEmailPassword').value = na.email_password || '';
+      $('naCookie').value = na.cookie || '';
+      $('naNotes').value = na.notes || '';
+      $('naPromoteIfCookie').checked = true;
+      $('newAccountModal').classList.add('open');
+      setTimeout(() => $('naCookie').focus(), 40);
+    }
+
+    function closeNewAccountModal() {
+      state.modalOpen = false;
+      $('newAccountModal').classList.remove('open');
+    }
+
+    $('btnCloseNewAccModal').onclick = closeNewAccountModal;
+    $('btnCancelNewAccModal').onclick = closeNewAccountModal;
+    $('newAccountForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const id = $('naId').value;
+      if (!id) return;
+      const payload = {
+        username: $('naUsername').value.trim(),
+        password: $('naPassword').value,
+        email: $('naEmail').value.trim(),
+        email_password: $('naEmailPassword').value,
+        cookie: $('naCookie').value.trim(),
+        notes: $('naNotes').value,
+        promote_if_cookie: $('naPromoteIfCookie').checked,
+      };
+      try {
+        const res = await api(`/api/new_accounts/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        showToast(res.promoted ? `${payload.username} promovida direto para ESTOQUE!` : `${payload.username} atualizada!`);
+        closeNewAccountModal();
+        await Promise.all([loadNewAccounts(), loadAccounts(), loadCreatorState()]);
+      } catch (err) {
+        showToast(`Erro: ${err.message}`);
+      }
+    };
+
+    async function openEmailImportModal() {
+      state.modalOpen = true;
+      $('emailImportResult').textContent = '';
+      $('emailImportModal').classList.add('open');
+      const listEl = $('localSourcesList');
+      listEl.innerHTML = '<div class="subtitle">Buscando fontes locais no Mac...</div>';
+      try {
+        const res = await api('/api/creator/sources');
+        const sources = res.sources || [];
+        if (!sources.length) {
+          listEl.innerHTML = '<div class="subtitle">Nenhuma fila/planilha local detectada automaticamente.</div>';
+        } else {
+          listEl.innerHTML = sources.map((s) => {
+            const cnt = s.available_count != null ? `${s.available_count} disponíveis` : 'arquivo local';
+            return `
+              <div class="source-row">
+                <div>
+                  <div style="font-weight:700; font-size:13px;">${escapeHtml(s.label)}</div>
+                  <div class="subtitle mono">${escapeHtml(s.path)} · ${escapeHtml(cnt)}</div>
+                </div>
+                <button type="button" class="btn btn-xs btn-emerald" data-import-source="${escapeHtml(s.id)}">Importar</button>
+              </div>
+            `;
+          }).join('');
+          listEl.querySelectorAll('[data-import-source]').forEach((btn) => {
+            btn.onclick = async () => {
+              btn.disabled = true;
+              btn.textContent = 'Importando...';
+              try {
+                const minId = $('emailMinId').value.trim();
+                const resImp = await api('/api/creator/import_emails', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    local_source: btn.dataset.importSource,
+                    min_email_id: minId || null,
+                  }),
+                });
+                $('emailImportResult').textContent = `Importado: +${resImp.imported} novo(s), ${resImp.skipped} ignorado(s)/duplicado(s) · Total disponível na fila: ${resImp.available}.`;
+                if (resImp.creator) renderCreator(resImp.creator);
+                showToast(`+${resImp.imported} e-mail(s) importado(s)!`);
+              } catch (err) {
+                $('emailImportResult').textContent = `Erro: ${err.message}`;
+              } finally {
+                btn.disabled = false;
+                btn.textContent = 'Importar';
+              }
+            };
+          });
+        }
+      } catch (err) {
+        listEl.innerHTML = `<div class="subtitle">Erro ao listar fontes: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function closeEmailImportModal() {
+      state.modalOpen = false;
+      $('emailImportModal').classList.remove('open');
+    }
+
+    $('btnCrImportEmails').onclick = openEmailImportModal;
+    $('btnCrEmptyImport').onclick = openEmailImportModal;
+    $('btnCloseEmailImport').onclick = closeEmailImportModal;
+    $('btnCancelEmailImport').onclick = closeEmailImportModal;
+
+    $('btnUploadEmailFile').onclick = async () => {
+      const file = $('emailFileInput').files && $('emailFileInput').files[0];
+      if (!file) {
+        showToast('Selecione um arquivo .xlsx, .csv ou .txt primeiro.');
+        return;
+      }
+      const minId = $('emailMinId').value.trim();
+      try {
+        let payload;
+        if (file.name.toLowerCase().endsWith('.xlsx')) {
+          const buf = await file.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let bin = '';
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          payload = { xlsx_base64: btoa(bin), min_email_id: minId || null };
+        } else {
+          const text = await file.text();
+          payload = { text, min_email_id: minId || null };
+        }
+        const res = await api('/api/creator/import_emails', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        $('emailImportResult').textContent = `Arquivo ${file.name}: +${res.imported} novo(s), ${res.skipped} ignorado(s) · Disponíveis na fila: ${res.available}.`;
+        if (res.creator) renderCreator(res.creator);
+        showToast(`+${res.imported} e-mail(s) importado(s) de ${file.name}!`);
+      } catch (err) {
+        $('emailImportResult').textContent = `Erro: ${err.message}`;
+      }
+    };
+
+    $('btnRunEmailImport').onclick = async () => {
+      const txt = $('emailImportText').value;
+      if (!txt.trim()) {
+        showToast('Cole pelo menos uma linha de e-mail.');
+        return;
+      }
+      const minId = $('emailMinId').value.trim();
+      try {
+        const res = await api('/api/creator/import_emails', {
+          method: 'POST',
+          body: JSON.stringify({ text: txt, min_email_id: minId || null }),
+        });
+        $('emailImportResult').textContent = `Importado: +${res.imported} novo(s), ${res.skipped} ignorado(s) · Disponíveis na fila: ${res.available}.`;
+        if (res.creator) renderCreator(res.creator);
+        if (res.imported > 0) $('emailImportText').value = '';
+        showToast(`+${res.imported} e-mail(s) adicionados à fila!`);
+      } catch (err) {
+        $('emailImportResult').textContent = `Erro: ${err.message}`;
+      }
+    };
+
+    let newSearchDebounce = null;
+    $('newSearchInput').oninput = (e) => {
+      state.newSearch = e.target.value;
+      clearTimeout(newSearchDebounce);
+      newSearchDebounce = setTimeout(loadNewAccounts, 160);
+    };
+    $('btnRefreshNewAccounts').onclick = loadNewAccounts;
 
     $('btnImport').onclick = () => {
       state.modalOpen = true;
@@ -1376,6 +2975,11 @@
       loadAccounts();
     };
 
+    $('chkHealthAlerts').onchange = (e) => {
+      state.onlyHealthAlerts = e.target.checked;
+      loadAccounts();
+    };
+
     $('sortSelect').onchange = (e) => {
       state.sortBy = e.target.value;
       renderTable();
@@ -1385,15 +2989,57 @@
       if (e.key === 'Escape') {
         if ($('accountModal').classList.contains('open')) closeAccountModal();
         if ($('importModal').classList.contains('open')) closeImport();
+        if ($('healthModal').classList.contains('open')) closeHealthModal();
+        if ($('emailImportModal').classList.contains('open')) closeEmailImportModal();
+        if ($('newAccountModal').classList.contains('open')) closeNewAccountModal();
+        if ($('autoRotateModal').classList.contains('open')) closeAutoRotateModal();
       }
     });
 
+    $('btnAutoRotateConfig').onclick = openAutoRotateModal;
+    $('btnCloseAutoRotate').onclick = closeAutoRotateModal;
+    $('btnCancelAutoRotate').onclick = closeAutoRotateModal;
+    $('autoRotateForm').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const payload = {
+          enabled: $('arEnabled').checked,
+          target_level: Number($('arTargetLevel').value) || 2800,
+          require_godhuman: $('arRequireGodhuman').checked,
+          auto_pull_next: $('arAutoPullNext').checked,
+        };
+        const res = await api('/api/auto-rotate/config', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        renderAutoRotateBtn(res.config);
+        closeAutoRotateModal();
+        const extra = res.promoted_count ? ` (${res.promoted_count} conta(s) movida(s) p/ Pronta)` : '';
+        showToast(`Meta de auto-troca salva!${extra}`);
+        await loadAccounts();
+      } catch (err) {
+        $('arModalStatus').textContent = `Erro: ${err.message}`;
+      }
+    };
+
     loadAccounts();
+    loadAutoRotateConfig();
     loadInbox();
+    loadHealthStatus();
+    loadCreatorState();
+    loadNewAccounts();
+    if (window.location.hash === '#criador') {
+      setActiveView('creator');
+    }
     setInterval(() => {
       if (!state.modalOpen) {
         loadAccounts();
         loadInbox();
+        loadHealthStatus();
+        loadCreatorState();
+        if (state.activeView === 'creator') {
+          loadNewAccounts();
+        }
       }
     }, 10000);
   </script>

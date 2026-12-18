@@ -2,6 +2,7 @@
 data/
 panel/data/
 panel/importar_clones/
+panel/chrome_extension/bridge_config.json
 monitor_termux.json
 *.apk
 *.apks

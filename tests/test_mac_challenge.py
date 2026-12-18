@@ -212,3 +212,55 @@ class HandoffPermissionTests(unittest.TestCase):
                     self.assertIsNotNone(st)
                     self.assertEqual(st['status'], 'failed')
                     self.assertEqual(st['error_code'], expected_code)
+
+
+class SharedKeychainCleanupTests(unittest.TestCase):
+    def test_clear_shared_studio_keychain_deletes_until_not_found(self):
+        calls = []
+
+        def fake_run(cmd, **_kw):
+            calls.append(cmd)
+            rc = 0 if len(calls) == 1 else 44
+            return subprocess.CompletedProcess(cmd, rc, stdout='', stderr='')
+
+        rep = roblox_mac.clear_shared_studio_keychain(run_fn=fake_run)
+        self.assertEqual(rep, {'ok': True, 'deleted': 1})
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(
+            calls[0],
+            ['/usr/bin/security', 'delete-generic-password', '-a', roblox_mac.SHARED_STUDIO_KEYCHAIN_ACCOUNT],
+        )
+
+    def test_clear_shared_studio_keychain_handles_already_absent(self):
+        def fake_run(cmd, **_kw):
+            return subprocess.CompletedProcess(cmd, 44, stdout='', stderr='not found')
+
+        rep = roblox_mac.clear_shared_studio_keychain(run_fn=fake_run)
+        self.assertEqual(rep, {'ok': True, 'deleted': 0})
+
+    def test_clear_shared_studio_keychain_reports_non_44_error_without_raising(self):
+        def fake_run(cmd, **_kw):
+            return subprocess.CompletedProcess(cmd, 36, stdout='', stderr='keychain locked')
+
+        rep = roblox_mac.clear_shared_studio_keychain(run_fn=fake_run)
+        self.assertEqual(rep, {'ok': False, 'deleted': 0, 'returncode': 36, 'error': 'keychain locked'})
+
+    def test_cleanup_roblox_mac_runs_keychain_hook_and_skips_host_keychain_for_custom_home(self):
+        with tempfile.TemporaryDirectory() as folder:
+            called = []
+            rep_hook = roblox_mac.cleanup_roblox_mac(
+                home=Path(folder),
+                pids_fn=lambda: [],
+                quit_fn=lambda **_kw: {'was_running': False, 'terminated_pids': [], 'method': 'none', 'elapsed_seconds': 0.0},
+                keychain_fn=lambda: (called.append(True) or {'ok': True, 'deleted': 1}),
+            )
+            self.assertTrue(rep_hook['clean'])
+            self.assertEqual(called, [True])
+            self.assertEqual(rep_hook['shared_keychain'], {'ok': True, 'deleted': 1})
+
+            rep_custom = roblox_mac.cleanup_roblox_mac(
+                home=Path(folder),
+                pids_fn=lambda: [],
+                quit_fn=lambda **_kw: {'was_running': False, 'terminated_pids': [], 'method': 'none', 'elapsed_seconds': 0.0},
+            )
+            self.assertEqual(rep_custom['shared_keychain'], {'ok': True, 'deleted': 0, 'skipped': 'custom_home'})

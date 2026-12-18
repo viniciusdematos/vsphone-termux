@@ -4,6 +4,7 @@ from pathlib import Path
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -947,6 +948,317 @@ class WatchdogAndPanelSyncTests(unittest.TestCase):
             finally:
                 runner.notifier.stop()
                 runner.panel_sync.stop()
+
+    def test_watchdog_auto_rotates_to_estoque_on_2800_and_godhuman(self) -> None:
+        from panel.server import VSPhonePanelServer
+        from panel.store import AccountStore
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            store = AccountStore(base / 'accounts.sqlite3')
+            token = 'tok-rotate-e2e'
+            store.create_account({
+                'username': 'DoneClone',
+                'status': 'upando',
+                'vm_label': 'VSPHONE_01',
+                'cookies': '_|WARNING:DONE_COOKIE',
+                'level': 2795,
+            })
+            store.create_account({
+                'username': 'NextClone',
+                'status': 'estoque',
+                'cookies': '_|WARNING:NEXT_COOKIE',
+            })
+
+            srv = VSPhonePanelServer(('127.0.0.1', 0), store=store, sync_token=token, static_dir=ROOT / 'panel/static', quiet=True)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                cfg_path = base / 'monitor_termux.json'
+                cfg = json.loads((ROOT / 'monitor_termux.example.json').read_text(encoding='utf-8'))
+                cfg['panel_sync']['enabled'] = True
+                cfg['panel_sync']['url'] = f'http://127.0.0.1:{port}/api/telemetry/sync'
+                cfg['panel_sync']['token'] = token
+                cfg['panel_sync']['vm_label'] = 'VSPHONE_01'
+                cfg['accounts']['main']['username'] = 'DoneClone'
+                cfg_path.write_text(json.dumps(cfg), encoding='utf-8')
+
+                injected_calls = []
+                relaunch_calls = []
+
+                def fake_inject(pkg, cookie, **kw):
+                    injected_calls.append((pkg, cookie, kw))
+                    return {'id': '999', 'name': 'NextClone', 'displayName': 'NextClone'}
+
+                def fake_relaunch(acfg, **_kw):
+                    relaunch_calls.append(dict(acfg))
+                    return {'launch_epoch': 1700000200, 'package': acfg['roblox_package']}
+
+                probe_2800 = android_local.AndroidProbeResult(
+                    device_epoch=1700000100,
+                    pid=7777,
+                    rss_kb=350000,
+                    process_start_epoch=1700000000,
+                    in_foreground=True,
+                    autoexec_present=True,
+                    telemetry_mtime=1700000099,
+                    telemetry={
+                        'username': 'DoneClone',
+                        'ts': 1700000099,
+                        'place_id': '7449423635',
+                        'job_id': 'job-done',
+                        'data': {'Level': 2800, 'Exp': 0, 'Beli': 5000000, 'Fragments': 12000, 'Race': 'Human'},
+                        'tools': {
+                            'Godhuman': {'tooltip': 'Melee', 'values': {'Level': 600}},
+                        },
+                    },
+                    log_name='test_20261214T160000Z_Player_1_last.log',
+                    log_mtime=1700000099,
+                    log_state=android_local.AndroidLogState(in_game=True, active_place_id='7449423635', active_job_id='job-done'),
+                )
+
+                runner = watchdog_termux.TermuxWatchdogRunner(
+                    cfg_path,
+                    dry_run=False,
+                    verbose=False,
+                    root=base,
+                    inject_cookie_fn=fake_inject,
+                    relaunch_fn=fake_relaunch,
+                    stop_pkg_fn=lambda _p: None,
+                )
+                try:
+                    with mock.patch.object(android_local, 'probe_local_instance', return_value=probe_2800):
+                        summary = runner.run_once()
+                    self.assertEqual(summary['main']['state'], 'rotated')
+                    self.assertEqual(summary['main']['old_username'], 'DoneClone')
+                    self.assertEqual(summary['main']['new_username'], 'NextClone')
+                    self.assertEqual(len(injected_calls), 1)
+                    self.assertEqual(injected_calls[0][1], '_|WARNING:NEXT_COOKIE')
+                    self.assertEqual(len(relaunch_calls), 1)
+                    self.assertEqual(relaunch_calls[0]['username'], 'NextClone')
+                    self.assertEqual(runner.accounts['main']['username'], 'NextClone')
+
+                    saved_cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
+                    self.assertEqual(saved_cfg['accounts']['main']['username'], 'NextClone')
+                    self.assertEqual(store.get_by_username('DoneClone')['status'], 'pronta')
+                    next_db = store.get_by_username('NextClone')
+                    self.assertEqual(next_db['status'], 'upando')
+                    self.assertEqual(next_db['vm_label'], 'VSPHONE_01')
+                finally:
+                    runner.notifier.stop()
+                    runner.panel_sync.stop()
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                t.join(timeout=2.0)
+
+    def test_watchdog_waits_when_stock_empty_and_resumes_when_account_added(self) -> None:
+        from panel.server import VSPhonePanelServer
+        from panel.store import AccountStore
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            store = AccountStore(base / 'accounts.sqlite3')
+            token = 'tok-wait-stock'
+            store.create_account({
+                'username': 'DoneOnly',
+                'status': 'upando',
+                'vm_label': 'VSPHONE_01',
+                'cookies': '_|WARNING:DONE_ONLY',
+            })
+
+            srv = VSPhonePanelServer(('127.0.0.1', 0), store=store, sync_token=token, static_dir=ROOT / 'panel/static', quiet=True)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                cfg_path = base / 'monitor_termux.json'
+                cfg = json.loads((ROOT / 'monitor_termux.example.json').read_text(encoding='utf-8'))
+                cfg['panel_sync']['enabled'] = True
+                cfg['panel_sync']['url'] = f'http://127.0.0.1:{port}/api/telemetry/sync'
+                cfg['panel_sync']['token'] = token
+                cfg['panel_sync']['vm_label'] = 'VSPHONE_01'
+                cfg['accounts']['main']['username'] = 'DoneOnly'
+                cfg['auto_rotate'] = {'enabled': True, 'target_level': 2800, 'require_godhuman': True, 'stock_poll_interval_seconds': 5.0}
+                cfg_path.write_text(json.dumps(cfg), encoding='utf-8')
+
+                stopped = []
+                relaunched = []
+
+                probe_done = android_local.AndroidProbeResult(
+                    device_epoch=1700000100,
+                    pid=8888,
+                    rss_kb=350000,
+                    process_start_epoch=1700000000,
+                    in_foreground=True,
+                    autoexec_present=True,
+                    telemetry_mtime=1700000099,
+                    telemetry={
+                        'username': 'DoneOnly',
+                        'ts': 1700000099,
+                        'place_id': '7449423635',
+                        'job_id': 'job-done',
+                        'data': {'Level': 2800},
+                        'tools': {'Godhuman': {'tooltip': 'Melee', 'values': {'Level': 600}}},
+                    },
+                    log_name='test_20261214T160000Z_Player_1_last.log',
+                    log_mtime=1700000099,
+                    log_state=android_local.AndroidLogState(in_game=True, active_place_id='7449423635', active_job_id='job-done'),
+                )
+                probe_stopped = android_local.AndroidProbeResult(
+                    device_epoch=1700000110,
+                    pid=None,
+                    rss_kb=None,
+                    process_start_epoch=None,
+                    in_foreground=False,
+                    autoexec_present=True,
+                    telemetry_mtime=None,
+                    telemetry=None,
+                    log_name=None,
+                    log_mtime=None,
+                    log_state=android_local.AndroidLogState(),
+                )
+
+                runner = watchdog_termux.TermuxWatchdogRunner(
+                    cfg_path,
+                    dry_run=False,
+                    verbose=False,
+                    root=base,
+                    inject_cookie_fn=lambda _p, _c, **_kw: {'id': '77', 'name': 'NewArrival', 'displayName': 'NewArrival'},
+                    relaunch_fn=lambda acfg, **_kw: relaunched.append(acfg['username']) or {'launch_epoch': 1700000300},
+                    stop_pkg_fn=lambda pkg: stopped.append(pkg),
+                )
+                try:
+                    # 1. Estoque vazio -> move DoneOnly para pronta, para pacote e entra em waiting_stock
+                    with mock.patch.object(android_local, 'probe_local_instance', return_value=probe_done):
+                        s1 = runner.run_once()
+                    self.assertEqual(s1['main']['state'], 'waiting_stock')
+                    self.assertEqual(stopped, ['free.noka9'])
+                    self.assertEqual(relaunched, [])
+                    self.assertEqual(store.get_by_username('DoneOnly')['status'], 'pronta')
+                    self.assertTrue(runner.watchers['main'].waiting_for_stock)
+
+                    # 2. Com PID morto enquanto waiting_stock, NÃO relança a conta antiga!
+                    with mock.patch.object(android_local, 'probe_local_instance', return_value=probe_stopped):
+                        s2 = runner.run_once()
+                    self.assertEqual(s2['main']['state'], 'waiting_stock')
+                    self.assertEqual(relaunched, [])
+
+                    # 3. Nova conta entra no estoque e passa o intervalo -> puxa e inicia automaticamente
+                    store.create_account({
+                        'username': 'NewArrival',
+                        'status': 'estoque',
+                        'cookies': '_|WARNING:NEW_ARRIVAL',
+                    })
+                    runner.watchers['main'].last_stock_poll_mono -= 10.0
+                    with mock.patch.object(android_local, 'probe_local_instance', return_value=probe_stopped):
+                        s3 = runner.run_once()
+                    self.assertEqual(s3['main']['state'], 'rotated')
+                    self.assertEqual(s3['main']['new_username'], 'NewArrival')
+                    self.assertEqual(relaunched, ['NewArrival'])
+                    self.assertFalse(runner.watchers['main'].waiting_for_stock)
+                    self.assertEqual(store.get_by_username('NewArrival')['status'], 'upando')
+                finally:
+                    runner.notifier.stop()
+                    runner.panel_sync.stop()
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                t.join(timeout=2.0)
+
+    def test_watchdog_skips_rejected_cookie_from_stock_and_pulls_next(self) -> None:
+        from panel.server import VSPhonePanelServer
+        from panel.store import AccountStore
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            store = AccountStore(base / 'accounts.sqlite3')
+            token = 'tok-skip-bad'
+            store.create_account({
+                'username': 'MaxedAcc',
+                'status': 'upando',
+                'vm_label': 'VSPHONE_05',
+                'cookies': '_|WARNING:MAXED',
+            })
+            store.create_account({
+                'username': 'BadCookieClone',
+                'status': 'estoque',
+                'cookies': '_|WARNING:BAD_COOKIE',
+            })
+            store.create_account({
+                'username': 'GoodCookieClone',
+                'status': 'estoque',
+                'cookies': '_|WARNING:GOOD_COOKIE',
+            })
+
+            srv = VSPhonePanelServer(('127.0.0.1', 0), store=store, sync_token=token, static_dir=ROOT / 'panel/static', quiet=True)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                cfg_path = base / 'monitor_termux.json'
+                cfg = json.loads((ROOT / 'monitor_termux.example.json').read_text(encoding='utf-8'))
+                cfg['panel_sync']['enabled'] = True
+                cfg['panel_sync']['url'] = f'http://127.0.0.1:{port}/api/telemetry/sync'
+                cfg['panel_sync']['token'] = token
+                cfg['panel_sync']['vm_label'] = 'VSPHONE_05'
+                cfg['accounts']['main']['username'] = 'MaxedAcc'
+                cfg_path.write_text(json.dumps(cfg), encoding='utf-8')
+
+                def fake_inject(_pkg, cookie, **_kw):
+                    if cookie == '_|WARNING:BAD_COOKIE':
+                        raise login_cookie.CookieRejectedError('Cookie rejeitado pela API Roblox (HTTP 401).', http_status=401)
+                    return {'id': '555', 'name': 'GoodCookieClone', 'displayName': 'GoodCookieClone'}
+
+                probe_maxed = android_local.AndroidProbeResult(
+                    device_epoch=1700000100,
+                    pid=9999,
+                    rss_kb=300000,
+                    process_start_epoch=1700000000,
+                    in_foreground=True,
+                    autoexec_present=True,
+                    telemetry_mtime=1700000099,
+                    telemetry={
+                        'username': 'MaxedAcc',
+                        'ts': 1700000099,
+                        'place_id': '7449423635',
+                        'job_id': 'job-m',
+                        'data': {'Level': 2800},
+                        'tools': {'Godhuman': {'tooltip': 'Melee', 'values': {'Level': 600}}},
+                    },
+                    log_name='test_20261214T160000Z_Player_1_last.log',
+                    log_mtime=1700000099,
+                    log_state=android_local.AndroidLogState(in_game=True, active_place_id='7449423635', active_job_id='job-m'),
+                )
+
+                runner = watchdog_termux.TermuxWatchdogRunner(
+                    cfg_path,
+                    dry_run=False,
+                    verbose=False,
+                    root=base,
+                    inject_cookie_fn=fake_inject,
+                    relaunch_fn=lambda acfg, **_kw: {'launch_epoch': 1700000400, 'username': acfg['username']},
+                    stop_pkg_fn=lambda _p: None,
+                )
+                try:
+                    with mock.patch.object(android_local, 'probe_local_instance', return_value=probe_maxed):
+                        summary = runner.run_once()
+                    self.assertEqual(summary['main']['state'], 'rotated')
+                    self.assertEqual(summary['main']['new_username'], 'GoodCookieClone')
+                    bad_db = store.get_by_username('BadCookieClone')
+                    self.assertEqual(bad_db['health_status'], 'cookie_invalido')
+                    self.assertEqual(bad_db['vm_label'], '')
+                    good_db = store.get_by_username('GoodCookieClone')
+                    self.assertEqual(good_db['status'], 'upando')
+                    self.assertEqual(good_db['vm_label'], 'VSPHONE_05')
+                finally:
+                    runner.notifier.stop()
+                    runner.panel_sync.stop()
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                t.join(timeout=2.0)
 
 
 if __name__ == '__main__':

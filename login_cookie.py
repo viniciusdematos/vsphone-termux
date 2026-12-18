@@ -32,6 +32,14 @@ def normalize_cookie(raw: str) -> str:
     return cookie
 
 
+class CookieRejectedError(ValueError):
+    """Cookie rejeitado definitivamente pela API Roblox (HTTP 401/403 ou sessão inválida)."""
+
+    def __init__(self, message: str, *, http_status: Optional[int] = None) -> None:
+        super().__init__(message)
+        self.http_status = http_status
+
+
 def verify_cookie_api(cookie: str, *, timeout: float = 15.0) -> Dict[str, str]:
     req = urllib.request.Request(
         'https://users.roblox.com/v1/users/authenticated',
@@ -55,7 +63,10 @@ def verify_cookie_api(cookie: str, *, timeout: float = 15.0) -> Dict[str, str]:
                     detail = f' ({", ".join(parts)})'
         except Exception:
             detail = ''
-        raise ValueError(f'Cookie rejeitado pela API Roblox (HTTP {err.code}){detail}.') from err
+        msg = f'Cookie rejeitado pela API Roblox (HTTP {err.code}){detail}.'
+        if err.code in (401, 403):
+            raise CookieRejectedError(msg, http_status=int(err.code)) from err
+        raise ValueError(msg) from err
     uid = str(user.get('id') or '').strip()
     uname = str(user.get('name') or '').strip()
     dname = str(user.get('displayName') or uname).strip()
@@ -176,6 +187,7 @@ def inject_cookie_into_package(
     *,
     user_info: Optional[Dict[str, str]] = None,
     cfg_path: Optional[Path] = DEFAULT_CONFIG_PATH,
+    alias: Optional[str] = None,
     shell_fn: Optional[Callable[..., bytes]] = None,
 ) -> Dict[str, str]:
     if not android_local.valid_package(pkg):
@@ -356,9 +368,18 @@ def inject_cookie_into_package(
             cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
             changed = False
             accounts = cfg.get('accounts') or {}
-            default_alias = cfg.get('default_account') or next(iter(accounts), None)
-            if default_alias and isinstance(accounts.get(default_alias), dict):
-                acc = accounts[default_alias]
+            target_alias = alias if (alias and isinstance(accounts.get(alias), dict)) else None
+            if target_alias is None:
+                pkg_matches = [
+                    a for a, a_cfg in accounts.items()
+                    if isinstance(a_cfg, dict) and str(a_cfg.get('roblox_package') or '').strip() == pkg
+                ]
+                if len(pkg_matches) == 1:
+                    target_alias = pkg_matches[0]
+            if target_alias is None:
+                target_alias = cfg.get('default_account') or next(iter(accounts), None)
+            if target_alias and isinstance(accounts.get(target_alias), dict):
+                acc = accounts[target_alias]
                 if acc.get('roblox_package') != pkg:
                     acc['roblox_package'] = pkg
                     changed = True

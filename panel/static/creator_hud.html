@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Criador Roblox — Barra Flutuante VSPhone</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --card: #121826;
+      --card2: #182032;
+      --line: #253047;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --ok: #10b981;
+      --amber: #f59e0b;
+      --purple: #8b5cf6;
+      --red: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 12.5px;
+      user-select: none;
+      overflow-x: hidden;
+    }
+    .shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      background: linear-gradient(180deg, #111827 0%, var(--bg) 100%);
+    }
+    .hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 10px;
+      background: var(--card2);
+      border-bottom: 1px solid var(--line);
+    }
+    .hdr-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+      flex-shrink: 0;
+    }
+    .title {
+      font-weight: 700;
+      font-size: 13px;
+      color: #34d399;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pill {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #cbd5e1;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .hdr-btns {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .icon-btn {
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .icon-btn:hover { background: rgba(255, 255, 255, 0.16); }
+    .icon-btn.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: rgba(56, 189, 248, 0.5);
+      color: #7dd3fc;
+    }
+
+    .compact-bar {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 10px 8px;
+      flex-wrap: nowrap;
+    }
+    body.compact .compact-bar { display: flex; }
+    body.compact .body { display: none; }
+    .c-btn {
+      flex: 1;
+      background: var(--card2);
+      border: 1px solid var(--line);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 5px 5px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .c-btn:hover { background: #22304a; }
+    .c-btn.c-ok { background: #059669; border-color: #10b981; color: #fff; }
+    .c-btn.c-warn { background: rgba(245, 158, 11, 0.22); border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
+
+    .body {
+      padding: 9px 10px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .bridge-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: rgba(148, 163, 184, 0.1);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      color: #cbd5e1;
+    }
+    .bridge-bar.on {
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(16, 185, 129, 0.35);
+      color: #a7f3d0;
+    }
+    .bridge-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .b-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #94a3b8;
+      flex-shrink: 0;
+    }
+    .bridge-bar.on .b-dot {
+      background: #10b981;
+      box-shadow: 0 0 6px #10b981;
+    }
+    .autopilot-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 7px 8px;
+      border-radius: 8px;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+    .autopilot-box.running {
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(16, 185, 129, 0.42);
+    }
+    .autopilot-box.challenge {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.55);
+    }
+    .autopilot-box.error {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+    .ap-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+    .ap-phase {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #bae6fd;
+    }
+    .ap-row {
+      display: flex;
+      gap: 5px;
+    }
+    .ap-row .btn {
+      flex: 1;
+      padding: 6px 8px;
+      font-size: 11px;
+    }
+    .status {
+      font-size: 11.5px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: #bae6fd;
+      word-break: break-word;
+      line-height: 1.35;
+    }
+    .status.ok {
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.35);
+      color: #a7f3d0;
+    }
+    .status.err {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.38);
+      color: #fecaca;
+    }
+
+    .field {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 5px 7px;
+    }
+    .field:focus-within { border-color: var(--accent); }
+    .lbl {
+      width: 60px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .inp {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12px;
+      outline: none;
+      user-select: text;
+    }
+    .mini {
+      background: rgba(56, 189, 248, 0.18);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 5px;
+      padding: 3px 6px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .mini:hover { background: rgba(56, 189, 248, 0.32); }
+    .mini-ok {
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+
+    .route-hint {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      padding: 4px 7px;
+      border-radius: 6px;
+      background: rgba(245, 158, 11, 0.11);
+      border: 1px solid rgba(245, 158, 11, 0.28);
+      color: #fde68a;
+    }
+    .route-hint.stock {
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.38);
+      color: #6ee7b7;
+    }
+
+    .opt-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: #cbd5e1;
+      padding: 1px 2px;
+      cursor: pointer;
+    }
+
+    .imap-box {
+      display: none;
+      flex-direction: column;
+      gap: 5px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+    .imap-box.show { display: flex; }
+    .imap-row { display: flex; align-items: center; gap: 5px; }
+    .imap-val {
+      flex: 1;
+      min-width: 0;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: #a7f3d0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      user-select: text;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 1px;
+    }
+    .btn {
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 7.5px 8px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #fff;
+      cursor: pointer;
+      transition: filter 0.12s, transform 0.05s;
+    }
+    .btn:hover { filter: brightness(1.1); }
+    .btn:active { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .b-blue { background: #0284c7; border-color: #0ea5e9; }
+    .b-purple { background: #6d28d9; border-color: #8b5cf6; }
+    .b-amber { background: #d97706; border-color: #f59e0b; color: #fff; }
+    .b-orange { background: #c2410c; border-color: #f97316; color: #fff; }
+    .b-red { background: rgba(220, 38, 38, 0.22); border-color: rgba(239, 68, 68, 0.48); color: #fecaca; }
+    .b-green { background: #059669; border-color: #10b981; color: #fff; }
+    .b-gray { background: var(--card2); border-color: var(--line); color: #cbd5e1; padding: 6px 8px; font-size: 11px; }
+    .full { grid-column: 1 / -1; }
+
+    .empty-box {
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      padding: 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px dashed var(--line);
+      text-align: center;
+      color: var(--muted);
+    }
+    .empty-box.show { display: flex; }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <div class="hdr">
+    <div class="hdr-left">
+      <span class="dot"></span>
+      <span class="title" id="hdrTitle">Roblox #...</span>
+      <span class="pill" id="hdrMeta">Fila 0</span>
+    </div>
+    <div class="hdr-btns">
+      <button class="icon-btn active" id="btnPin" title="Manter sempre no topo">Fixo</button>
+      <button class="icon-btn" id="btnCompact" title="Alternar barra compacta">—</button>
+    </div>
+  </div>
+
+  <div class="compact-bar">
+    <button class="c-btn c-ok" id="btnCompactAuto" onclick="toggleAutopilot()">Auto</button>
+    <button class="c-btn" onclick="copyField('username', 'Usuário')">User</button>
+    <button class="c-btn" onclick="copyField('password', 'Senha')">Senha</button>
+    <button class="c-btn" onclick="copyField('email', 'E-mail')">Email</button>
+    <button class="c-btn c-warn" onclick="clearRobloxCookies()">Limpar</button>
+    <button class="c-btn c-ok" onclick="finalizeAccount()">Salvar</button>
+  </div>
+
+  <div class="body">
+    <div class="bridge-bar" id="bridgeBar">
+      <div class="bridge-left">
+        <span class="b-dot"></span>
+        <span id="bridgeText">Extensão Chrome: aguardando...</span>
+      </div>
+      <button class="mini" id="btnBridgeInstall" onclick="openExtensionFolder()">Instalar</button>
+    </div>
+
+    <div class="status" id="statusBox">Conectando ao Painel VSPhone (:8788)...</div>
+
+    <div class="empty-box" id="emptyBox">
+      <div>Nenhum e-mail disponível na fila.</div>
+      <div class="grid">
+        <button class="btn b-blue" onclick="openPanelCreator()">Importar E-mails</button>
+        <button class="btn b-purple" onclick="doAction('new_without_email')">Criar sem E-mail</button>
+        <button class="btn b-gray full" id="btnResetSkipped" style="display:none" onclick="doAction('reset_skipped')">Restaurar E-mails Pulados</button>
+      </div>
+    </div>
+
+    <div id="draftFields" style="display:flex; flex-direction:column; gap:7px;">
+      <div class="autopilot-box" id="autopilotBox">
+        <div class="ap-hdr">
+          <span id="apTitle">Piloto Semi-Auto (Chrome)</span>
+          <span class="ap-phase" id="apPhase">Desligado</span>
+        </div>
+        <label class="opt-row" style="padding:0;">
+          <input type="checkbox" id="chkAutoVerifyEmail" checked />
+          <span>Vincular e verificar e-mail via IMAP automaticamente</span>
+        </label>
+        <div class="ap-row">
+          <button class="btn b-green" id="btnAutopilot" onclick="toggleAutopilot()">Iniciar Piloto Auto</button>
+          <button class="btn b-blue" id="btnApRetry" style="display:none" onclick="doAction('autopilot_retry')">Retomar</button>
+          <button class="btn b-amber" id="btnApSkipEmail" style="display:none" onclick="doAction('autopilot_skip_email')">Salvar sem E-mail</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="lbl">Usuário</span>
+        <input class="inp" id="username" autocomplete="off" spellcheck="false" />
+        <button class="mini" onclick="copyField('username', 'Usuário')">Copiar</button>
+      </div>
+      <div class="field">
+        <span class="lbl">Senha</span>
+        <input class="inp" id="password" autocomplete="off" spellcheck="false" />
+        <button class="mini" onclick="copyField('password', 'Senha')">Copiar</button>
+      </div>
+      <div class="field">
+        <span class="lbl">Nascim.</span>
+        <input class="inp" id="birth" readonly />
+        <button class="mini" onclick="copyBirth()">Copiar</button>
+      </div>
+      <div class="field" id="emailFieldRow">
+        <span class="lbl">E-mail</span>
+        <input class="inp" id="email" readonly />
+        <button class="mini" onclick="copyField('email', 'E-mail')">Copiar</button>
+      </div>
+      <div class="field">
+        <span class="lbl">Cookie</span>
+        <input class="inp" id="cookie" placeholder="Auto via Chrome ou cole aqui" autocomplete="off" spellcheck="false" />
+        <button class="mini mini-ok" id="btnPullCookie" onclick="pullCookieFromChrome()">Puxar</button>
+        <button class="mini" id="btnPasteCookie" onclick="pasteCookie()">Colar</button>
+      </div>
+
+      <div class="route-hint" id="routeHint">
+        <span id="routeHintText">Sem cookie -> salva em Contas Novas</span>
+        <span id="savedBadge">Sessão: 0</span>
+      </div>
+
+      <label class="opt-row">
+        <input type="checkbox" id="chkClearAfter" checked />
+        <span>Ao concluir, apagar cookies do Roblox (sem logout) e abrir próxima</span>
+      </label>
+
+      <div class="imap-box" id="imapBox">
+        <div class="imap-row" id="codeRow" style="display:none">
+          <span class="lbl" style="color:#a7f3d0;">Código</span>
+          <span class="imap-val" id="codeVal"></span>
+          <button class="mini mini-ok" onclick="copyText(currentState.code, 'Código')">Copiar</button>
+        </div>
+        <div class="imap-row" id="linkRow" style="display:none">
+          <span class="lbl" style="color:#a7f3d0;">Link</span>
+          <span class="imap-val" id="linkVal"></span>
+          <button class="mini mini-ok" onclick="openUrl(currentState.verify_url)">Abrir</button>
+          <button class="mini" onclick="copyText(currentState.verify_url, 'Link')">Copiar</button>
+        </div>
+      </div>
+
+      <div class="grid">
+        <button class="btn b-blue" onclick="openRoblox()">Abrir Roblox</button>
+        <button class="btn b-purple" onclick="doAction('regen')">Novo User/Senha</button>
+        <button class="btn b-amber" id="imapBtn" onclick="doAction('poll_imap')">Ler IMAP</button>
+        <button class="btn b-orange" id="clearCookiesBtn" onclick="clearRobloxCookies()">Apagar Cookies</button>
+        <button class="btn b-green full" id="saveBtn" onclick="finalizeAccount()">Concluir e Próxima Conta</button>
+        <button class="btn b-red" onclick="doAction('skip')">Pular Conta</button>
+        <button class="btn b-gray" onclick="openPanelCreator()">Abrir Painel :8788</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let currentState = {};
+  let lastDraftKey = null;
+  let lastAutoCookie = '';
+  let userEditedCookie = false;
+  let compactMode = false;
+  let pinnedMode = true;
+
+  const $ = (id) => document.getElementById(id);
+  const hasNativeBridge = () => Boolean(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hudBridge);
+
+  function postNative(payload) {
+    if (!hasNativeBridge()) return false;
+    try {
+      window.webkit.messageHandlers.hudBridge.postMessage(payload);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function setStatus(text, kind) {
+    const box = $('statusBox');
+    box.textContent = text || 'Pronto';
+    box.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function updateRouteHint() {
+    const cookieVal = ($('cookie').value || '').trim();
+    const hint = $('routeHint');
+    const txt = $('routeHintText');
+    if (cookieVal) {
+      hint.classList.add('stock');
+      txt.textContent = `Cookie pronto (${cookieVal.length}c) -> vai p/ ESTOQUE`;
+    } else {
+      hint.classList.remove('stock');
+      txt.textContent = 'Sem cookie -> salva em Contas Novas';
+    }
+  }
+
+  function applyBridgeState(bridge) {
+    const b = bridge || {};
+    const bar = $('bridgeBar');
+    const txt = $('bridgeText');
+    const btnInst = $('btnBridgeInstall');
+    bar.classList.toggle('on', Boolean(b.connected));
+    if (b.connected) {
+      btnInst.style.display = 'none';
+      if (b.has_fresh_cookie) {
+        txt.textContent = `Chrome OK · Cookie auto capturado (${b.cookie_length}c)`;
+      } else {
+        txt.textContent = 'Chrome conectado · Captura auto ativa';
+      }
+    } else {
+      btnInst.style.display = 'inline-block';
+      txt.textContent = 'Extensão Chrome offline (p/ cookie auto e limpar)';
+    }
+
+    const fresh = String(b.fresh_cookie || '').trim();
+    const ckEl = $('cookie');
+    if (fresh && fresh !== lastAutoCookie && (!userEditedCookie || !ckEl.value.trim())) {
+      ckEl.value = fresh;
+      lastAutoCookie = fresh;
+      userEditedCookie = false;
+      updateRouteHint();
+    } else if (!fresh && lastAutoCookie && ckEl.value.trim() === lastAutoCookie && !userEditedCookie) {
+      ckEl.value = '';
+      lastAutoCookie = '';
+      updateRouteHint();
+    }
+  }
+
+  function applyAutopilotState(st) {
+    const ap = (st && st.autopilot) || {};
+    const enabled = Boolean(ap.enabled);
+    const phase = String(ap.phase || 'idle');
+    const box = $('autopilotBox');
+    const btn = $('btnAutopilot');
+    const btnCompact = $('btnCompactAuto');
+    const btnRetry = $('btnApRetry');
+    const btnSkipEmail = $('btnApSkipEmail');
+    const hasFresh = Boolean(st && st.bridge && st.bridge.has_fresh_cookie);
+
+    const phaseLabels = {
+      idle: 'Desligado',
+      preparing: 'Limpando/Abrindo',
+      filling_signup: 'Preenchendo cadastro',
+      waiting_challenge: 'Resolva o desafio',
+      adding_email: 'Vinculando e-mail',
+      waiting_imap: 'Lendo IMAP...',
+      verifying_email: 'Verificando e-mail',
+      finalizing: 'Salvando no ESTOQUE',
+      paused_error: 'Pausado (erro)',
+    };
+
+    box.className = 'autopilot-box'
+      + (phase === 'waiting_challenge' ? ' challenge' : (phase === 'paused_error' ? ' error' : (enabled ? ' running' : '')));
+    $('apTitle').textContent = enabled
+      ? `Piloto Auto (${ap.completed_in_run || 0} feitas)`
+      : 'Piloto Semi-Auto (Chrome)';
+    $('apPhase').textContent = phaseLabels[phase] || phase;
+
+    btn.textContent = enabled ? 'Parar Piloto Auto' : 'Iniciar Piloto Auto';
+    btn.className = enabled ? 'btn b-red' : 'btn b-green';
+    if (btnCompact) {
+      btnCompact.textContent = enabled ? 'Parar' : 'Auto';
+      btnCompact.className = enabled ? 'c-btn c-warn' : 'c-btn c-ok';
+    }
+    btnRetry.style.display = enabled && phase === 'paused_error' ? 'block' : 'none';
+    btnSkipEmail.style.display =
+      enabled && hasFresh && ['adding_email', 'waiting_imap', 'verifying_email', 'paused_error'].includes(phase)
+        ? 'block'
+        : 'none';
+  }
+
+  function applyState(st) {
+    currentState = st || {};
+    applyBridgeState(st.bridge);
+    applyAutopilotState(st);
+
+    const avail = Number(st.queue_available || 0);
+    const saved = Number(st.saved_session_count || 0);
+    $('savedBadge').textContent = `Sessão: ${saved} (${st.saved_stock_count || 0} est.)`;
+
+    if (!st.has_draft) {
+      $('hdrTitle').textContent = 'Fila vazia';
+      $('hdrMeta').textContent = `Fila ${avail}`;
+      $('emptyBox').classList.add('show');
+      $('draftFields').style.display = 'none';
+      $('btnResetSkipped').style.display = (st.skipped_count || 0) > 0 ? 'block' : 'none';
+      setStatus(st.status || 'Importe e-mails no Painel para começar.', st.status_kind || '');
+      return;
+    }
+
+    $('emptyBox').classList.remove('show');
+    $('draftFields').style.display = 'flex';
+    $('hdrTitle').textContent = st.email_id === 'avulsa' ? 'Roblox (avulsa)' : `Roblox #${st.email_id || '...'}`;
+    $('hdrMeta').textContent = st.queue_id != null ? `Restam ${st.remaining ?? avail}` : 'Sem fila';
+
+    const draftKey = `${st.queue_id ?? 'avulsa'}:${st.email || ''}:${st.birth_date || ''}`;
+    const switched = lastDraftKey !== draftKey;
+    lastDraftKey = draftKey;
+
+    const uEl = $('username');
+    const pEl = $('password');
+    if (switched || document.activeElement !== uEl) uEl.value = st.username || '';
+    if (switched || document.activeElement !== pEl) pEl.value = st.password || '';
+    if (switched) {
+      userEditedCookie = false;
+      const fresh = String((st.bridge && st.bridge.fresh_cookie) || '').trim();
+      $('cookie').value = fresh;
+      lastAutoCookie = fresh;
+      updateRouteHint();
+    }
+
+    const birthDisp = st.birth_date_human ? `${st.birth_date} (${st.birth_date_human})` : (st.birth_date || '');
+    $('birth').value = birthDisp;
+    $('email').value = st.email || '';
+    $('emailFieldRow').style.display = st.email ? 'flex' : 'none';
+
+    const imapBusy = Boolean(st.imap_busy);
+    const hasEmail = Boolean(st.has_email);
+    $('imapBtn').disabled = imapBusy || !hasEmail;
+    $('imapBtn').textContent = imapBusy ? 'Lendo IMAP...' : 'Ler IMAP';
+
+    const hasCode = Boolean(st.code);
+    const hasLink = Boolean(st.verify_url);
+    $('imapBox').classList.toggle('show', hasCode || hasLink);
+    $('codeRow').style.display = hasCode ? 'flex' : 'none';
+    $('linkRow').style.display = hasLink ? 'flex' : 'none';
+    $('codeVal').textContent = st.code || '';
+    $('linkVal').textContent = st.verify_url || '';
+
+    setStatus(st.status || 'Pronto', st.status_kind || '');
+  }
+
+  async function fetchState() {
+    try {
+      const res = await fetch('/api/creator/state', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.creator) applyState(data.creator);
+    } catch (_) {}
+  }
+
+  async function doAction(action, extra) {
+    const payload = Object.assign({
+      action,
+      username: $('username').value.trim(),
+      password: $('password').value.trim(),
+      cookie: $('cookie').value.trim(),
+    }, extra || {});
+    try {
+      const res = await fetch('/api/creator/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data && data.creator) {
+        applyState(data.creator);
+      } else if (data && data.error) {
+        setStatus(data.error, 'err');
+      }
+      return data;
+    } catch (err) {
+      setStatus(`Erro de conexão: ${err.message}`, 'err');
+      return null;
+    }
+  }
+
+  async function pullCookieFromChrome() {
+    $('btnPullCookie').disabled = true;
+    try {
+      userEditedCookie = false;
+      lastAutoCookie = '';
+      await doAction('pull_cookie');
+    } finally {
+      $('btnPullCookie').disabled = false;
+    }
+  }
+
+  async function clearRobloxCookies() {
+    $('clearCookiesBtn').disabled = true;
+    try {
+      const res = await doAction('clear_cookies', { open_signup: true });
+      if (res && res.creator && res.creator.status_kind === 'ok') {
+        $('cookie').value = '';
+        lastAutoCookie = '';
+        userEditedCookie = false;
+        updateRouteHint();
+      }
+    } finally {
+      $('clearCookiesBtn').disabled = false;
+    }
+  }
+
+  async function openExtensionFolder() {
+    try {
+      const res = await fetch('/api/creator/bridge/open-extension-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      const data = await res.json();
+      setStatus('Pasta aberta no Finder! No Chrome abra chrome://extensions -> Modo desenvolvedor -> Carregar sem compactação -> selecione panel/chrome_extension.', 'ok');
+      if (data && data.extension_dir) {
+        postNative({ type: 'copy', text: data.extension_dir });
+      }
+    } catch (err) {
+      setStatus(`Erro ao abrir pasta da extensão: ${err.message}`, 'err');
+    }
+  }
+
+  async function copyText(text, label) {
+    const val = String(text || '').trim();
+    if (!val) {
+      setStatus(`${label || 'Campo'} está vazio.`, 'err');
+      return;
+    }
+    let copied = postNative({ type: 'copy', text: val });
+    if (!copied && navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(val);
+        copied = true;
+      } catch (_) {}
+    }
+    if (!copied) {
+      await doAction('copy', { value: val, label: label || 'Valor' });
+      return;
+    }
+    setStatus(`${label || 'Valor'} copiado!`, 'ok');
+  }
+
+  function copyField(id, label) {
+    copyText($(id).value, label);
+  }
+
+  function copyBirth() {
+    copyText(currentState.birth_date || $('birth').value, 'Nascimento');
+  }
+
+  window.__onNativeClipboard = (text) => {
+    const clean = String(text || '').trim();
+    if (!clean) {
+      setStatus('Área de transferência vazia.', 'err');
+      return;
+    }
+    $('cookie').value = clean;
+    userEditedCookie = true;
+    updateRouteHint();
+    setStatus('Cookie colado da área de transferência!', 'ok');
+  };
+
+  async function pasteCookie() {
+    if (postNative({ type: 'pasteClipboard' })) return;
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      try {
+        const txt = await navigator.clipboard.readText();
+        window.__onNativeClipboard(txt);
+        return;
+      } catch (_) {}
+    }
+    $('cookie').focus();
+    setStatus('Clique no campo Cookie e pressione Cmd+V.', '');
+  }
+
+  function openUrl(url) {
+    const target = String(url || '').trim();
+    if (!target) return;
+    if (postNative({ type: 'openUrl', url: target })) {
+      setStatus('Aberto no navegador padrão do Mac.', 'ok');
+      return;
+    }
+    doAction('open_url', { url: target });
+  }
+
+  function openRoblox() {
+    openUrl(currentState.signup_url || 'https://www.roblox.com/CreateAccount');
+  }
+
+  function openPanelCreator() {
+    const base = window.location.origin || 'http://127.0.0.1:8788';
+    openUrl(`${base}/#criador`);
+  }
+
+  async function toggleAutopilot() {
+    const enabled = Boolean(currentState && currentState.autopilot && currentState.autopilot.enabled);
+    $('btnAutopilot').disabled = true;
+    try {
+      if (enabled) {
+        await doAction('autopilot_stop');
+      } else {
+        await doAction('autopilot_start', {
+          verify_email: $('chkAutoVerifyEmail').checked,
+          auto_continue: true,
+          clear_first: true,
+        });
+      }
+    } finally {
+      $('btnAutopilot').disabled = false;
+    }
+  }
+
+  async function finalizeAccount() {
+    $('saveBtn').disabled = true;
+    try {
+      const clearAfter = $('chkClearAfter').checked;
+      const res = await doAction('finalize', { clear_cookies_after: clearAfter });
+      if (res && res.creator) {
+        $('cookie').value = '';
+        lastAutoCookie = '';
+        userEditedCookie = false;
+        updateRouteHint();
+      }
+    } finally {
+      $('saveBtn').disabled = false;
+    }
+  }
+
+  $('cookie').addEventListener('input', () => {
+    userEditedCookie = true;
+    updateRouteHint();
+  });
+
+  $('btnCompact').onclick = () => {
+    compactMode = !compactMode;
+    document.body.classList.toggle('compact', compactMode);
+    $('btnCompact').textContent = compactMode ? '+' : '—';
+    postNative({ type: 'setCompact', compact: compactMode });
+  };
+
+  $('btnPin').onclick = () => {
+    pinnedMode = !pinnedMode;
+    $('btnPin').classList.toggle('active', pinnedMode);
+    $('btnPin').textContent = pinnedMode ? 'Fixo' : 'Livre';
+    postNative({ type: 'setAlwaysOnTop', pinned: pinnedMode });
+  };
+
+  fetchState();
+  setInterval(fetchState, 1200);
+</script>
+</body>
+</html>

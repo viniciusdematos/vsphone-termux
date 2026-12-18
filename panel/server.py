@@ -21,7 +21,9 @@ import json
 import mimetypes
 import os
 from pathlib import Path
+import re
 import secrets
+import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
@@ -30,9 +32,26 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from panel.account_creator import (
+    EmbeddedCreatorManager,
+    decode_xlsx_base64,
+    discover_local_email_sources,
+    extract_roblosecurity_cookie,
+    load_entries_from_local_source,
+    parse_email_queue_text,
+)
+from panel.chrome_bridge import (
+    ChromeBridgeManager,
+    DEFAULT_EXTENSION_DIR,
+    ensure_bridge_token,
+    write_extension_bridge_config,
+)
+from panel.creator_hud import FloatingHudManager
+from panel.healthcheck import HealthCheckManager
 from panel.inbox_watcher import InboxFolderWatcher, parse_bulk_text
 from panel.mac_handoff import DEFAULT_BLOX_FRUITS_URL, MacHandoffManager
 from panel.store import AccountStore
+from panel.webmail_links import make_store_linker
 
 PANEL_ROOT = Path(__file__).resolve().parent
 DEFAULT_DATA_DIR = PANEL_ROOT / 'data'
@@ -102,6 +121,18 @@ def _is_localhost_origin(origin: str) -> bool:
     return host in ('127.0.0.1', 'localhost', '::1')
 
 
+_CHROME_EXT_ORIGIN_RE = re.compile(r'^chrome-extension://[a-z]{32}$')
+
+
+def _is_bridge_origin(origin: str) -> bool:
+    clean = (origin or '').strip()
+    if not clean:
+        return True
+    if _CHROME_EXT_ORIGIN_RE.match(clean):
+        return True
+    return _is_localhost_origin(clean)
+
+
 class VSPhonePanelServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -115,6 +146,11 @@ class VSPhonePanelServer(ThreadingHTTPServer):
         static_dir: Path,
         inbox_watcher: Optional[InboxFolderWatcher] = None,
         mac_handoff: Optional[MacHandoffManager] = None,
+        healthcheck: Optional[HealthCheckManager] = None,
+        creator: Optional[EmbeddedCreatorManager] = None,
+        floating_hud: Optional[FloatingHudManager] = None,
+        bridge: Optional[ChromeBridgeManager] = None,
+        bridge_token: Optional[str] = None,
         quiet: bool = False,
     ):
         self.store = store
@@ -122,6 +158,11 @@ class VSPhonePanelServer(ThreadingHTTPServer):
         self.static_dir = Path(static_dir)
         self.inbox_watcher = inbox_watcher
         self.mac_handoff = mac_handoff or MacHandoffManager(store, data_dir=store.db_path.parent)
+        self.healthcheck = healthcheck or HealthCheckManager(store, config_path=store.db_path.parent / 'healthcheck_config.json')
+        self.bridge = bridge or ChromeBridgeManager()
+        self.bridge_token = bridge_token or secrets.token_urlsafe(32)
+        self.creator = creator or EmbeddedCreatorManager(store, bridge=self.bridge)
+        self.floating_hud = floating_hud or FloatingHudManager()
         self.quiet = quiet
         super().__init__(server_address, VSPhonePanelHandler)
 
@@ -140,11 +181,21 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
 
     def _send_json(self, status: int, payload: Any) -> None:
         body = json.dumps(payload, ensure_ascii=False, default=str).encode('utf-8')
+        raw_cl = (self.headers.get('Content-Length') or '').strip() if getattr(self, 'headers', None) else ''
+        has_unread_body = bool(raw_cl and raw_cl != '0' and not getattr(self, '_body_consumed', False))
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
+        origin = (self.headers.get('Origin') or '').strip() if getattr(self, 'headers', None) else ''
+        req_path = urlparse(getattr(self, 'path', '') or '').path
+        if req_path.startswith('/api/creator/bridge/') and origin and _is_bridge_origin(origin):
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Vary', 'Origin')
+        if has_unread_body:
+            self.send_header('Connection', 'close')
+            self.close_connection = True
         self.end_headers()
         self.wfile.write(body)
 
@@ -177,6 +228,7 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
         if length < 0 or length > MAX_BODY_BYTES:
             return None, f'Payload fora do limite (máx {MAX_BODY_BYTES} bytes)'
         raw = self.rfile.read(length) if length > 0 else b'{}'
+        self._body_consumed = True
         try:
             parsed = json.loads(raw.decode('utf-8'))
         except (UnicodeDecodeError, ValueError) as err:
@@ -219,9 +271,55 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _require_bridge_auth(self) -> bool:
+        if not self._require_localhost():
+            return False
+        origin = (self.headers.get('Origin') or '').strip()
+        if origin and not _is_bridge_origin(origin):
+            self._send_json(HTTPStatus.FORBIDDEN, {'ok': False, 'error': 'Origem não autorizada para ponte do Chrome'})
+            return False
+        tok = (self.headers.get('X-Bridge-Token') or '').strip()
+        if not tok or not hmac.compare_digest(tok, self.server.bridge_token):
+            self._send_json(HTTPStatus.UNAUTHORIZED, {'ok': False, 'error': 'Token da extensão Chrome inválido ou ausente'})
+            return False
+        return True
+
+    def do_OPTIONS(self) -> None:
+        parsed = urlparse(self.path)
+        if not parsed.path.startswith('/api/creator/bridge/'):
+            self.send_response(HTTPStatus.METHOD_NOT_ALLOWED)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        if not self._require_localhost():
+            return
+        origin = (self.headers.get('Origin') or '').strip()
+        if origin and not _is_bridge_origin(origin):
+            self._send_json(HTTPStatus.FORBIDDEN, {'ok': False, 'error': 'Origem não autorizada'})
+            return
+        self.send_response(HTTPStatus.NO_CONTENT)
+        if origin:
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Vary', 'Origin')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Bridge-Token')
+        self.send_header('Access-Control-Max-Age', '600')
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
     @staticmethod
     def _extract_account_id(path: str) -> Optional[int]:
         prefix = '/api/accounts/'
+        if not path.startswith(prefix):
+            return None
+        rest = path[len(prefix):].strip('/')
+        if not rest.isdigit():
+            return None
+        return int(rest)
+
+    @staticmethod
+    def _extract_new_account_id(path: str) -> Optional[int]:
+        prefix = '/api/new_accounts/'
         if not path.startswith(prefix):
             return None
         rest = path[len(prefix):].strip('/')
@@ -254,6 +352,16 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {'ok': True, 'job': job})
             return
 
+        if path == '/api/auto-rotate/config':
+            has_token = bool((self.headers.get('X-Sync-Token') or '').strip() or (self.headers.get('Authorization') or '').strip())
+            if has_token:
+                if not self._require_sync_auth():
+                    return
+            elif not self._require_localhost():
+                return
+            self._send_json(HTTPStatus.OK, {'ok': True, 'config': self.server.store.get_auto_rotate_config()})
+            return
+
         if not self._require_localhost():
             return
 
@@ -261,15 +369,111 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
             self._send_file(self.server.static_dir / 'index.html')
             return
 
+        if path in ('/creator-hud', '/creator-hud.html'):
+            self._send_file(self.server.static_dir / 'creator_hud.html')
+            return
+
         if path == '/api/health':
             self._send_json(HTTPStatus.OK, {'ok': True, 'service': 'vsphone-panel', 'db': str(self.server.store.db_path)})
             return
 
         if path == '/api/stats':
-            payload = {'ok': True, 'stats': self.server.store.stats()}
+            payload = {
+                'ok': True,
+                'stats': self.server.store.stats(),
+                'auto_rotate': self.server.store.get_auto_rotate_config(),
+            }
             if self.server.inbox_watcher is not None:
                 payload['inbox'] = self.server.inbox_watcher.get_status()
+            if self.server.healthcheck is not None:
+                payload['healthcheck'] = self.server.healthcheck.get_status()
+            if self.server.creator is not None:
+                payload['creator'] = self.server.creator.get_state()
+            if self.server.floating_hud is not None:
+                payload['hud'] = self.server.floating_hud.get_status()
             self._send_json(HTTPStatus.OK, payload)
+            return
+
+        if path == '/api/creator/bridge/poll':
+            if not self._require_bridge_auth():
+                return
+            raw_to = (query.get('timeout') or ['25'])[0]
+            try:
+                timeout_s = float(raw_to)
+            except ValueError:
+                timeout_s = 25.0
+            ext_ver = (query.get('v') or [''])[0].strip()
+            cmds = self.server.bridge.poll_commands(timeout=timeout_s, extension_version=ext_ver)
+            self._send_json(HTTPStatus.OK, {'ok': True, 'commands': cmds})
+            return
+
+        if path == '/api/creator/bridge/state':
+            if not self._require_bridge_auth():
+                return
+            ext_ver = (query.get('v') or [''])[0].strip()
+            self.server.bridge.touch_heartbeat(extension_version=ext_ver)
+            self._send_json(HTTPStatus.OK, {'ok': True, 'state': self.server.creator.get_bridge_state()})
+            return
+
+        if path == '/api/creator/state':
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    'ok': True,
+                    'creator': self.server.creator.get_state(),
+                    'hud': self.server.floating_hud.get_status(),
+                },
+            )
+            return
+
+        if path == '/api/creator/sources':
+            self._send_json(HTTPStatus.OK, {'ok': True, 'sources': discover_local_email_sources()})
+            return
+
+        if path == '/api/new_accounts':
+            search = (query.get('q') or [''])[0].strip() or None
+            items = self.server.store.list_new_accounts(search=search)
+            self._send_json(HTTPStatus.OK, {'ok': True, 'new_accounts': items, 'total': len(items)})
+            return
+
+        if path.startswith('/api/new_accounts/'):
+            na_id = self._extract_new_account_id(path)
+            if na_id is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'ID de conta nova inválido'})
+                return
+            item = self.server.store.get_new_account(na_id)
+            if item is None:
+                self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'error': 'Conta nova não encontrada'})
+                return
+            self._send_json(HTTPStatus.OK, {'ok': True, 'new_account': item})
+            return
+
+        if path == '/api/healthcheck/status':
+            status = self.server.healthcheck.get_status() if self.server.healthcheck is not None else {}
+            self._send_json(HTTPStatus.OK, {'ok': True, 'healthcheck': status})
+            return
+
+        if path == '/api/auto-rotate/config':
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            cfg = self.server.store.set_auto_rotate_config(body)
+            promoted = self.server.store.promote_ready_accounts() if cfg.get('enabled') else {'promoted': [], 'count': 0}
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    'ok': True,
+                    'config': cfg,
+                    'promoted': promoted.get('promoted', []),
+                    'promoted_count': promoted.get('count', 0),
+                },
+            )
+            return
+
+        if path == '/api/healthcheck/config':
+            cfg = self.server.healthcheck.get_config().to_dict() if self.server.healthcheck is not None else {}
+            self._send_json(HTTPStatus.OK, {'ok': True, 'config': cfg})
             return
 
         if path == '/api/inbox/status':
@@ -279,10 +483,12 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
 
         if path == '/api/accounts':
             status_filter = (query.get('status') or [''])[0].strip().lower() or None
+            health_filter = (query.get('health') or [''])[0].strip().lower() or None
             search = (query.get('q') or [''])[0].strip() or None
             only_myth = (query.get('mythical') or [''])[0].strip().lower() in ('1', 'true', 'yes', 'on')
             items = self.server.store.list_accounts(
                 status=status_filter,
+                health_filter=health_filter,
                 search=search,
                 only_mythical=only_myth,
                 include_secrets=True,
@@ -305,6 +511,7 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'error': 'Rota não encontrada'})
 
     def do_POST(self) -> None:
+        self._body_consumed = False
         parsed = urlparse(self.path)
         path = parsed.path
 
@@ -356,6 +563,47 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path == '/api/accounts/rotate-finished':
+            if not self._require_sync_auth():
+                return
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            try:
+                res = self.server.store.rotate_finished_account(
+                    username=str(body.get('username') or ''),
+                    vm_label=str(body.get('vm_label') or ''),
+                    level=body.get('level'),
+                    fighting_style=str(body.get('fighting_style') or ''),
+                    fighting_style_mastery=body.get('fighting_style_mastery'),
+                    fighting_styles=body.get('fighting_styles') if isinstance(body.get('fighting_styles'), dict) else None,
+                    pull_next=body.get('pull_next') if 'pull_next' in body else None,
+                )
+            except ValueError as verr:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': str(verr)})
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == '/api/accounts/mark-pull-invalid':
+            if not self._require_sync_auth():
+                return
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            acc = self.server.store.mark_pulled_cookie_invalid(
+                str(body.get('username') or ''),
+                health_status=str(body.get('health_status') or 'cookie_invalido'),
+                detail=str(body.get('detail') or ''),
+            )
+            if acc is None:
+                self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'error': 'Conta não encontrada'})
+                return
+            self._send_json(HTTPStatus.OK, {'ok': True, 'account': acc})
+            return
+
         if path == '/api/mac_challenge/request':
             if not self._require_sync_auth():
                 return
@@ -377,6 +625,53 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.ACCEPTED, res)
             return
 
+        if path == '/api/creator/bridge/cookie':
+            if not self._require_bridge_auth():
+                return
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            raw_ck = extract_roblosecurity_cookie(str(body.get('cookie') or ''))
+            source = str(body.get('source') or 'auto').strip()
+            info = self.server.bridge.record_cookie(raw_ck, source=source)
+            self._send_json(HTTPStatus.OK, {'ok': True, **info})
+            return
+
+        if path == '/api/creator/bridge/result':
+            if not self._require_bridge_auth():
+                return
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            cmd_id = str(body.get('id') or '').strip()
+            result = body.get('result')
+            if not isinstance(result, dict):
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'Campo "result" deve ser objeto JSON'})
+                return
+            if 'cookie' in result:
+                result = {**result, 'cookie': extract_roblosecurity_cookie(str(result.get('cookie') or ''))}
+            res = self.server.bridge.submit_command_result(cmd_id, result)
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == '/api/creator/bridge/event':
+            if not self._require_bridge_auth():
+                return
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            self.server.bridge.touch_heartbeat()
+            try:
+                st = self.server.creator.handle_bridge_event(body)
+            except ValueError as verr:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': str(verr)})
+                return
+            self._send_json(HTTPStatus.OK, {'ok': True, 'state': st})
+            return
+
         if not self._require_localhost() or not self._check_localhost_origin():
             return
 
@@ -391,6 +686,243 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path == '/api/healthcheck/run':
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            if body.get('account_id') is not None:
+                try:
+                    acc_id = int(body['account_id'])
+                except (TypeError, ValueError):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'account_id inválido'})
+                    return
+                try:
+                    res = self.server.healthcheck.run_single(acc_id)
+                except KeyError as kerr:
+                    self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'error': str(kerr)})
+                    return
+                except RuntimeError as rerr:
+                    self._send_json(HTTPStatus.CONFLICT, {'ok': False, 'error': str(rerr)})
+                    return
+                self._send_json(HTTPStatus.OK, {**res, 'healthcheck': self.server.healthcheck.get_status()})
+                return
+            if body.get('sync'):
+                res = self.server.healthcheck.run_batch(trigger='manual_all')
+                code = HTTPStatus.CONFLICT if res.get('already_running') else HTTPStatus.OK
+                self._send_json(code, {**res, 'healthcheck': self.server.healthcheck.get_status()})
+                return
+            res = self.server.healthcheck.trigger_batch_async(trigger='manual_all')
+            self._send_json(HTTPStatus.ACCEPTED, {**res, 'healthcheck': self.server.healthcheck.get_status()})
+            return
+
+        if path == '/api/auto-rotate/config':
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            cfg = self.server.store.set_auto_rotate_config(body)
+            promoted = self.server.store.promote_ready_accounts() if cfg.get('enabled') else {'promoted': [], 'count': 0}
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    'ok': True,
+                    'config': cfg,
+                    'promoted': promoted.get('promoted', []),
+                    'promoted_count': promoted.get('count', 0),
+                },
+            )
+            return
+
+        if path == '/api/healthcheck/config':
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            try:
+                cfg = self.server.healthcheck.update_config(body)
+            except ValueError as verr:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': str(verr)})
+                return
+            self._send_json(
+                HTTPStatus.OK,
+                {'ok': True, 'config': cfg.to_dict(), 'healthcheck': self.server.healthcheck.get_status()},
+            )
+            return
+
+        if path == '/api/healthcheck/test-webhook':
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            url = body.get('discord_webhook_url') if 'discord_webhook_url' in body else None
+            try:
+                res = self.server.healthcheck.test_webhook(url)
+            except ValueError as verr:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': str(verr)})
+                return
+            except Exception as exc:
+                self._send_json(HTTPStatus.BAD_GATEWAY, {'ok': False, 'error': f'Falha ao enviar para Discord: {exc}'})
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == '/api/creator/action':
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            try:
+                st = self.server.creator.handle_action(body)
+            except ValueError as verr:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': str(verr)})
+                return
+            self._send_json(HTTPStatus.OK, {'ok': True, 'creator': st})
+            return
+
+        if path == '/api/creator/import_emails':
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            raw_min_id = body.get('min_email_id')
+            min_email_id: Optional[int] = None
+            if raw_min_id is not None and str(raw_min_id).strip() != '':
+                try:
+                    min_email_id = int(str(raw_min_id).strip())
+                except ValueError:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'min_email_id inválido'})
+                    return
+            try:
+                if isinstance(body.get('entries'), list):
+                    entries = body['entries']
+                elif isinstance(body.get('local_source'), str) and body['local_source'].strip():
+                    entries = load_entries_from_local_source(
+                        body['local_source'].strip(),
+                        min_email_id=min_email_id,
+                    )
+                elif isinstance(body.get('xlsx_base64'), str) and body['xlsx_base64'].strip():
+                    entries = decode_xlsx_base64(
+                        body['xlsx_base64'].strip(),
+                        min_email_id=min_email_id,
+                    )
+                elif isinstance(body.get('text'), str):
+                    entries = parse_email_queue_text(body['text'], min_email_id=min_email_id)
+                else:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {'ok': False, 'error': 'Envie "text", "entries", "xlsx_base64" ou "local_source"'},
+                    )
+                    return
+            except ValueError as verr:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': f'Erro ao interpretar e-mails: {verr}'})
+                return
+            res = self.server.creator.import_emails(entries)
+            self._send_json(HTTPStatus.OK, {'ok': True, **res})
+            return
+
+        if path == '/api/creator/hud/open':
+            if self.headers.get('Content-Length'):
+                self._read_json_body()
+            port = int(self.server.server_address[1])
+            hud_url = f'http://127.0.0.1:{port}/creator-hud'
+            try:
+                res = self.server.floating_hud.open_or_focus(hud_url)
+            except Exception as exc:
+                self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {'ok': False, 'error': str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == '/api/creator/hud/close':
+            if self.headers.get('Content-Length'):
+                self._read_json_body()
+            res = self.server.floating_hud.close()
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == '/api/creator/bridge/open-extension-folder':
+            if self.headers.get('Content-Length'):
+                self._read_json_body()
+            port = int(self.server.server_address[1])
+            ext_dir = self.server.bridge.extension_dir
+            cfg_path = write_extension_bridge_config(ext_dir, port=port, bridge_token=self.server.bridge_token)
+            opened = False
+            if sys.platform == 'darwin':
+                try:
+                    proc = subprocess.run(['/usr/bin/open', str(ext_dir)], capture_output=True, timeout=5, check=False)
+                    opened = proc.returncode == 0
+                except Exception:
+                    opened = False
+            self._send_json(
+                HTTPStatus.OK,
+                {'ok': True, 'extension_dir': str(ext_dir), 'config_path': str(cfg_path), 'opened_finder': opened},
+            )
+            return
+
+        if path == '/api/creator/bridge/inspect':
+            body = {}
+            if self.headers.get('Content-Length'):
+                parsed_body, err = self._read_json_body()
+                if err or parsed_body is None:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                    return
+                body = parsed_body
+            res = self.server.bridge.dispatch_command('inspect_roblox_dom', body, wait_seconds=8.0)
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == '/api/new_accounts':
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            try:
+                raw_cookie = extract_roblosecurity_cookie(str(body.get('cookie') or body.get('cookies') or ''))
+                if body.get('auto_stock') and raw_cookie:
+                    acc = self.server.store.upsert_created_account_to_stock(
+                        {**body, 'cookies': raw_cookie},
+                        status='estoque',
+                    )
+                    self._send_json(
+                        HTTPStatus.CREATED,
+                        {'ok': True, 'destination': 'estoque', 'account': acc, 'new_account': acc},
+                    )
+                    return
+                item = self.server.store.create_new_account({**body, 'cookie': raw_cookie})
+            except ValueError as verr:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': str(verr)})
+                return
+            self._send_json(HTTPStatus.CREATED, {'ok': True, 'destination': 'new_accounts', 'new_account': item})
+            return
+
+        if path.startswith('/api/new_accounts/') and path.rstrip('/').endswith('/promote'):
+            raw_mid = path[len('/api/new_accounts/'):].rstrip('/')
+            na_str = raw_mid[:-len('/promote')].strip('/')
+            if not na_str.isdigit():
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'ID de conta nova inválido'})
+                return
+            body, err = self._read_json_body() if self.headers.get('Content-Length') else ({}, None)
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            target_status = str(body.get('status') or 'estoque').strip().lower() or 'estoque'
+            remove_from_new = bool(body.get('remove_from_new', True))
+            try:
+                acc = self.server.store.promote_new_account_to_stock(
+                    int(na_str),
+                    status=target_status,
+                    remove_from_new=remove_from_new,
+                )
+            except KeyError as kerr:
+                self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'error': str(kerr)})
+                return
+            except ValueError as verr:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': str(verr)})
+                return
+            self._send_json(HTTPStatus.OK, {'ok': True, 'account': acc})
+            return
+
         if path == '/api/accounts':
             body, err = self._read_json_body()
             if err or body is None:
@@ -402,6 +934,22 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': str(verr)})
                 return
             self._send_json(HTTPStatus.CREATED, {'ok': True, 'account': acc})
+            return
+
+        if path.startswith('/api/accounts/') and path.endswith('/webmail-link'):
+            acc_id = self._extract_account_id(path[: -len('/webmail-link')])
+            if acc_id is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'ID de conta inválido'})
+                return
+            try:
+                acc = self.server.store.generate_webmail_link(acc_id)
+            except KeyError as kerr:
+                self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'error': str(kerr)})
+                return
+            except ValueError as verr:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': str(verr)})
+                return
+            self._send_json(HTTPStatus.OK, {'ok': True, 'account': acc})
             return
 
         if path == '/api/import':
@@ -434,9 +982,52 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
         self._handle_update()
 
     def _handle_update(self) -> None:
+        self._body_consumed = False
         if not self._require_localhost() or not self._check_localhost_origin():
             return
         parsed = urlparse(self.path)
+        if parsed.path == '/api/healthcheck/config':
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            try:
+                cfg = self.server.healthcheck.update_config(body)
+            except ValueError as verr:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': str(verr)})
+                return
+            self._send_json(
+                HTTPStatus.OK,
+                {'ok': True, 'config': cfg.to_dict(), 'healthcheck': self.server.healthcheck.get_status()},
+            )
+            return
+        if parsed.path.startswith('/api/new_accounts/'):
+            na_id = self._extract_new_account_id(parsed.path)
+            if na_id is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'ID de conta nova inválido'})
+                return
+            body, err = self._read_json_body()
+            if err or body is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': err or 'Payload inválido'})
+                return
+            if 'cookie' in body or 'cookies' in body:
+                raw_c = body.get('cookie') if 'cookie' in body else body.get('cookies')
+                body = {**body, 'cookie': extract_roblosecurity_cookie(str(raw_c or ''))}
+            promote_if_cookie = bool(body.get('promote_if_cookie'))
+            try:
+                item = self.server.store.update_new_account(na_id, body)
+                if promote_if_cookie and item.get('cookie'):
+                    acc = self.server.store.promote_new_account_to_stock(na_id, status='estoque', remove_from_new=True)
+                    self._send_json(HTTPStatus.OK, {'ok': True, 'promoted': True, 'account': acc})
+                    return
+            except KeyError as kerr:
+                self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'error': str(kerr)})
+                return
+            except ValueError as verr:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': str(verr)})
+                return
+            self._send_json(HTTPStatus.OK, {'ok': True, 'promoted': False, 'new_account': item})
+            return
         acc_id = self._extract_account_id(parsed.path)
         if acc_id is None:
             self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'ID de conta inválido'})
@@ -459,6 +1050,17 @@ class VSPhonePanelHandler(BaseHTTPRequestHandler):
         if not self._require_localhost() or not self._check_localhost_origin():
             return
         parsed = urlparse(self.path)
+        if parsed.path.startswith('/api/new_accounts/'):
+            na_id = self._extract_new_account_id(parsed.path)
+            if na_id is None:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'ID de conta nova inválido'})
+                return
+            deleted = self.server.store.delete_new_account(na_id)
+            if not deleted:
+                self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'error': 'Conta nova não encontrada'})
+                return
+            self._send_json(HTTPStatus.OK, {'ok': True, 'deleted_id': na_id})
+            return
         acc_id = self._extract_account_id(parsed.path)
         if acc_id is None:
             self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'ID de conta inválido'})
@@ -484,7 +1086,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_arg_parser().parse_args(argv)
-    store = AccountStore(Path(args.db))
+    store = AccountStore(Path(args.db), webmail_linker=make_store_linker())
+    auto_promo = store.promote_ready_accounts()
     token = ensure_sync_token(Path(args.token_file))
     inbox = InboxFolderWatcher(
         Path(args.watch_dir),
@@ -493,16 +1096,47 @@ def main(argv: Optional[List[str]] = None) -> int:
         default_status='estoque',
     )
     inbox.start()
+    healthcheck = HealthCheckManager(
+        store,
+        config_path=store.db_path.parent / 'healthcheck_config.json',
+    )
+    healthcheck.start()
+    bridge_token = ensure_bridge_token(Path(args.token_file).parent / 'bridge_token.txt')
+    bridge = ChromeBridgeManager(extension_dir=DEFAULT_EXTENSION_DIR)
+    write_extension_bridge_config(DEFAULT_EXTENSION_DIR, port=int(args.port), bridge_token=bridge_token)
+    creator = EmbeddedCreatorManager(store, bridge=bridge)
+    floating_hud = FloatingHudManager()
     srv = VSPhonePanelServer(
         (args.host, int(args.port)),
         store=store,
         sync_token=token,
         static_dir=PANEL_ROOT / 'static',
         inbox_watcher=inbox,
+        healthcheck=healthcheck,
+        creator=creator,
+        floating_hud=floating_hud,
+        bridge=bridge,
+        bridge_token=bridge_token,
         quiet=bool(args.quiet),
     )
+    hc_cfg = healthcheck.get_config()
+    ar_cfg = store.get_auto_rotate_config()
+    promo_note = f' | promovidas agora: {auto_promo["count"]}' if auto_promo.get('count') else ''
     print('[painel-vsphone] Press and Hold automático: helper nativo integrado ao handoff do Mac.')
+    print(
+        f'[painel-vsphone] Meta Auto-Troca: {"ativa" if ar_cfg["enabled"] else "pausada"} '
+        f'(Lv {ar_cfg["target_level"]}+'
+        f'{" + Godhuman" if ar_cfg["require_godhuman"] else ""}'
+        f'{" | auto-puxar estoque" if ar_cfg["auto_pull_next"] else ""}'
+        f'{promo_note})'
+    )
+    print(
+        f'[painel-vsphone] Healthcheck diário: {"ativo" if hc_cfg.enabled else "pausado"} '
+        f'({hc_cfg.schedule_time} BRT · status={",".join(hc_cfg.target_statuses)} · catch-up {hc_cfg.catchup_hours:g}h)'
+    )
     print(f'[painel-vsphone] UI local: http://127.0.0.1:{args.port}/')
+    print(f'[painel-vsphone] Barra Flutuante (Criador): http://127.0.0.1:{args.port}/creator-hud')
+    print(f'[painel-vsphone] Extensão Chrome (cookies auto/limpar): {DEFAULT_EXTENSION_DIR}')
     print(f'[painel-vsphone] Sync Tailscale: POST http://<IP-TAILSCALE>:{args.port}/api/telemetry/sync')
     print(f'[painel-vsphone] Pasta automática de clones (.txt): {inbox.watch_dir}')
     print(f'[painel-vsphone] Movidos após importar para:       {inbox.imported_dir}')
@@ -514,6 +1148,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     except KeyboardInterrupt:
         print('\n[painel-vsphone] Encerrando servidor...')
     finally:
+        bridge.shutdown()
+        floating_hud.close()
+        healthcheck.stop()
         inbox.stop()
         srv.server_close()
     return 0

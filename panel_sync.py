@@ -467,6 +467,11 @@ class PanelSyncConfig:
 
 
 def _post_sync_payload(url: str, token: str, payload: Dict[str, Any], timeout: float = 8.0) -> int:
+    code, _body = _post_sync_payload_json(url, token, payload, timeout=timeout)
+    return code
+
+
+def _post_sync_payload_json(url: str, token: str, payload: Dict[str, Any], timeout: float = 8.0) -> Tuple[int, Dict[str, Any]]:
     body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
     req = urllib.request.Request(
         url,
@@ -479,7 +484,16 @@ def _post_sync_payload(url: str, token: str, payload: Dict[str, Any], timeout: f
         },
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return int(resp.status)
+        raw = resp.read().decode('utf-8', errors='replace')
+        parsed = {}
+        if raw.strip():
+            try:
+                loaded = json.loads(raw)
+                if isinstance(loaded, dict):
+                    parsed = loaded
+            except ValueError:
+                parsed = {}
+        return int(resp.status), parsed
 
 
 class PanelSyncClient:
@@ -494,7 +508,8 @@ class PanelSyncClient:
         sync_mode: bool = False,
     ):
         self.cfg = cfg
-        self._sender = sender_fn or (lambda u, t, p: _post_sync_payload(u, t, p, timeout=cfg.timeout_seconds))
+        self._custom_sender = sender_fn is not None
+        self._sender = sender_fn or (lambda u, t, p: _post_sync_payload_json(u, t, p, timeout=cfg.timeout_seconds))
         self._log = log_fn or (lambda _m: None)
         self._sync_mode = sync_mode
         self._q: 'queue.Queue[Optional[Dict[str, Any]]]' = queue.Queue(maxsize=32)
@@ -502,6 +517,7 @@ class PanelSyncClient:
         self._last_fp: Dict[str, Tuple[Any, ...]] = {}
         self._consecutive_errors = 0
         self._next_retry_mono = 0.0
+        self.last_server_auto_rotate: Optional[Dict[str, Any]] = None
         self._worker: Optional[threading.Thread] = None
         if self.enabled and not sync_mode:
             self._worker = threading.Thread(target=self._run, name='panel-sync', daemon=True)
@@ -520,7 +536,15 @@ class PanelSyncClient:
                 now = time.monotonic()
                 if now < self._next_retry_mono:
                     continue
-                self._sender(self.cfg.url, self.cfg.token, payload)
+                res = self._sender(self.cfg.url, self.cfg.token, payload)
+                if isinstance(res, tuple) and len(res) >= 2 and isinstance(res[1], dict):
+                    ar = res[1].get('auto_rotate')
+                    if isinstance(ar, dict):
+                        self.last_server_auto_rotate = dict(ar)
+                elif isinstance(res, dict):
+                    ar = res.get('auto_rotate')
+                    if isinstance(ar, dict):
+                        self.last_server_auto_rotate = dict(ar)
                 if self._consecutive_errors > 0:
                     self._log('Sincronização com o Painel de Contas restabelecida.')
                 self._consecutive_errors = 0
@@ -574,7 +598,11 @@ class PanelSyncClient:
 
         if self._sync_mode:
             try:
-                self._sender(self.cfg.url, self.cfg.token, payload)
+                res = self._sender(self.cfg.url, self.cfg.token, payload)
+                if isinstance(res, tuple) and len(res) >= 2 and isinstance(res[1], dict):
+                    ar = res[1].get('auto_rotate')
+                    if isinstance(ar, dict):
+                        self.last_server_auto_rotate = dict(ar)
                 return True
             except Exception as err:
                 self._log(f'Erro ao sincronizar com o painel: {err}')
@@ -816,3 +844,82 @@ def pull_cookie_from_panel(
     if not acc.get('cookies'):
         raise RuntimeError('Painel retornou conta sem cookie .ROBLOSECURITY.')
     return acc
+
+
+def rotate_finished_on_panel(
+    base_url: str,
+    token: str,
+    *,
+    username: str,
+    vm_label: str = '',
+    level: Optional[int] = None,
+    fighting_style: str = '',
+    fighting_style_mastery: Optional[int] = None,
+    fighting_styles: Optional[Dict[str, Any]] = None,
+    pull_next: bool = True,
+    timeout_seconds: float = 15.0,
+) -> Dict[str, Any]:
+    """Marca conta finalizada como `pronta` no painel e puxa atomicamente o próximo clone livre do estoque."""
+    clean_base = (base_url or '').strip().rstrip('/')
+    if not clean_base or not token:
+        raise ValueError('URL ou token do painel ausente.')
+    url = f'{clean_base}/api/accounts/rotate-finished'
+    payload: Dict[str, Any] = {
+        'username': (username or '').strip(),
+        'vm_label': (vm_label or '').strip(),
+        'pull_next': bool(pull_next),
+    }
+    if level is not None:
+        payload['level'] = int(level)
+    if fighting_style:
+        payload['fighting_style'] = fighting_style
+    if fighting_style_mastery is not None:
+        payload['fighting_style_mastery'] = int(fighting_style_mastery)
+    if isinstance(fighting_styles, dict) and fighting_styles:
+        payload['fighting_styles'] = fighting_styles
+    code, body = _http_json(url, token=token, method='POST', payload=payload, timeout=timeout_seconds)
+    if code >= 400 or not body.get('ok'):
+        raise RuntimeError(str(body.get('error') or f'Erro HTTP {code} ao finalizar/rotacionar conta no painel'))
+    return body
+
+
+def mark_pulled_invalid_on_panel(
+    base_url: str,
+    token: str,
+    *,
+    username: str,
+    health_status: str = 'cookie_invalido',
+    detail: str = '',
+    timeout_seconds: float = 10.0,
+) -> Dict[str, Any]:
+    """Notifica o painel que um clone recém-puxado tem cookie inválido/moderado para liberar a fila."""
+    clean_base = (base_url or '').strip().rstrip('/')
+    if not clean_base or not token:
+        raise ValueError('URL ou token do painel ausente.')
+    url = f'{clean_base}/api/accounts/mark-pull-invalid'
+    payload = {
+        'username': (username or '').strip(),
+        'health_status': (health_status or 'cookie_invalido').strip(),
+        'detail': (detail or '').strip(),
+    }
+    code, body = _http_json(url, token=token, method='POST', payload=payload, timeout=timeout_seconds)
+    if code >= 400 or not body.get('ok'):
+        raise RuntimeError(str(body.get('error') or f'Erro HTTP {code} ao marcar cookie inválido'))
+    return body
+
+
+def fetch_auto_rotate_config(
+    base_url: str,
+    token: str,
+    *,
+    timeout_seconds: float = 8.0,
+) -> Optional[Dict[str, Any]]:
+    clean_base = (base_url or '').strip().rstrip('/')
+    if not clean_base or not token:
+        return None
+    url = f'{clean_base}/api/auto-rotate/config'
+    code, body = _http_json(url, token=token, method='GET', timeout=timeout_seconds)
+    if code >= 400 or not body.get('ok'):
+        return None
+    cfg = body.get('config')
+    return dict(cfg) if isinstance(cfg, dict) else None

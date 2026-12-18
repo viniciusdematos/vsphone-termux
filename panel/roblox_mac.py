@@ -41,6 +41,8 @@ def _log_event(log_path: Optional[Path], event: str, **fields: Any) -> None:
 ROBLOX_APP_PATH = Path('/Applications/Roblox.app')
 ROBLOX_BUNDLE_ID = 'com.roblox.RobloxPlayer'
 ROBLOX_EXEC_PATH = '/Applications/Roblox.app/Contents/MacOS/RobloxPlayer'
+SHARED_STUDIO_KEYCHAIN_ACCOUNT = 'https://www.roblox.com/:SharedROBLOSECURITYForStudio'
+_KEYCHAIN_ERR_ITEM_NOT_FOUND = 44
 
 _APPLE_EPOCH_OFFSET = 978307200.0
 _UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -174,6 +176,36 @@ def _session_targets(home: Path) -> List[Path]:
     return paths
 
 
+def clear_shared_studio_keychain(
+    *,
+    account: str = SHARED_STUDIO_KEYCHAIN_ACCOUNT,
+    max_deletes: int = 5,
+    timeout: float = 5.0,
+    run_fn: Callable[..., Any] = subprocess.run,
+) -> Dict[str, Any]:
+    """Remove SharedROBLOSECURITYForStudio from macOS Keychain to avoid ad-hoc CDHash ACL prompts."""
+    deleted = 0
+    for _ in range(max(1, int(max_deletes))):
+        try:
+            res = run_fn(
+                ['/usr/bin/security', 'delete-generic-password', '-a', account],
+                capture_output=True,
+                text=True,
+                timeout=max(1.0, float(timeout)),
+            )
+        except (OSError, subprocess.SubprocessError) as err:
+            return {'ok': False, 'deleted': deleted, 'error': str(err)}
+        rc = getattr(res, 'returncode', 1)
+        if rc == 0:
+            deleted += 1
+            continue
+        if rc == _KEYCHAIN_ERR_ITEM_NOT_FOUND:
+            return {'ok': True, 'deleted': deleted}
+        stderr = (getattr(res, 'stderr', '') or '').strip()
+        return {'ok': False, 'deleted': deleted, 'returncode': rc, 'error': stderr or f'exit {rc}'}
+    return {'ok': True, 'deleted': deleted}
+
+
 def cleanup_roblox_mac(
     home: Optional[Path] = None,
     *,
@@ -181,6 +213,7 @@ def cleanup_roblox_mac(
     log_path: Optional[Path] = None,
     pids_fn: Callable[[], List[int]] = running_roblox_pids,
     quit_fn: Callable[..., Dict[str, Any]] = quit_roblox_player,
+    keychain_fn: Optional[Callable[[], Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Blocking pre-entry cleanup for com.roblox.RobloxPlayer only (preserves RobloxStudio/Chrome)."""
     root = Path(home) if home is not None else Path.home()
@@ -222,6 +255,14 @@ def cleanup_roblox_mac(
             'cleared_storage_keys': cleared_keys,
         }
 
+    # Avoid touching the live macOS login Keychain during isolated tests with custom `home`.
+    if keychain_fn is not None:
+        keychain_rep = keychain_fn()
+    elif home is None:
+        keychain_rep = clear_shared_studio_keychain()
+    else:
+        keychain_rep = {'ok': True, 'deleted': 0, 'skipped': 'custom_home'}
+
     remaining_pids = pids_fn()
     remaining_files = [str(p) for p in _session_targets(root)]
     remaining_keys = []
@@ -235,6 +276,7 @@ def cleanup_roblox_mac(
         'quit': quit_rep,
         'removed_files': len(targets),
         'cleared_storage_keys': cleared_keys,
+        'shared_keychain': keychain_rep,
     }
     _log_event(log_path, 'mac_pre_cleanup', **report)
     if not clean:

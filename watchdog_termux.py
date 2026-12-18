@@ -33,6 +33,7 @@ import urllib.request
 
 import android_local
 import discord_webhook
+import login_cookie
 import panel_sync
 
 ROOT = Path(__file__).resolve().parent
@@ -40,6 +41,7 @@ ROOT = Path(__file__).resolve().parent
 ACTION_NONE = 'none'
 ACTION_RESTART_ANDROID = 'restart_android'
 ACTION_LOCAL_CHALLENGE = 'local_challenge'
+ACTION_AUTO_ROTATE = 'auto_rotate'
 
 _NON_XP_QUEST_KEYWORDS = (
     'soul guitar',
@@ -234,6 +236,36 @@ class WatchdogConfig:
         return cls(**filtered)
 
 
+@dataclass(frozen=True)
+class AutoRotateConfig:
+    enabled: bool = True
+    target_level: int = 2800
+    require_godhuman: bool = True
+    auto_pull_next: bool = True
+    stock_poll_interval_seconds: float = 30.0
+    explicit_local_override: bool = False
+
+    @classmethod
+    def from_config(cls, raw: Dict[str, Any]) -> 'AutoRotateConfig':
+        value = raw.get('auto_rotate')
+        if value is None:
+            return cls(explicit_local_override=False)
+        if not isinstance(value, dict):
+            raise ValueError('auto_rotate deve ser um objeto JSON')
+        raw_lvl = _finite_number(value.get('target_level'))
+        target_level = max(1, min(10000, int(round(raw_lvl)))) if raw_lvl is not None else 2800
+        raw_poll = _finite_number(value.get('stock_poll_interval_seconds'))
+        stock_poll = max(5.0, float(raw_poll)) if raw_poll is not None else 30.0
+        return cls(
+            enabled=bool(value.get('enabled', True)),
+            target_level=target_level,
+            require_godhuman=bool(value.get('require_godhuman', True)),
+            auto_pull_next=bool(value.get('auto_pull_next', True)),
+            stock_poll_interval_seconds=stock_poll,
+            explicit_local_override=('enabled' in value),
+        )
+
+
 _RACE_STAGE_RANK = {'V1': 1, 'V2': 2, 'V3': 3, 'V4': 4}
 
 
@@ -319,6 +351,38 @@ def is_non_xp_quest(snap: Optional[ProgressSnapshot]) -> bool:
     if not combined:
         return False
     return any(kw in combined for kw in _NON_XP_QUEST_KEYWORDS)
+
+
+def snapshot_has_godhuman(snap: Optional[ProgressSnapshot]) -> bool:
+    if snap is None:
+        return False
+    tools = snap.tools or {}
+    for tname in tools.keys():
+        if str(tname or '').strip().lower() in ('godhuman', 'ghm'):
+            return True
+    style_name, _mast, styles_map = panel_sync.extract_fighting_style(tools, snap.tool_tooltips)
+    if str(style_name or '').strip().lower() in ('godhuman', 'ghm'):
+        return True
+    for sname in (styles_map or {}).keys():
+        if str(sname or '').strip().lower() in ('godhuman', 'ghm'):
+            return True
+    return False
+
+
+def is_snapshot_farm_complete(
+    snap: Optional[ProgressSnapshot],
+    *,
+    target_level: int = 2800,
+    require_godhuman: bool = True,
+    seen_godhuman_same_user: bool = False,
+) -> bool:
+    if snap is None or snap.level is None:
+        return False
+    if int(round(snap.level)) < int(target_level):
+        return False
+    if require_godhuman and not (snapshot_has_godhuman(snap) or seen_godhuman_same_user):
+        return False
+    return True
 
 
 def extract_progress_snapshot(
@@ -734,6 +798,13 @@ class AccountWatcher:
         self.auth_invalid_device_epoch: Optional[int] = None
         self.auth_invalid_cookie_fp: Optional[str] = None
 
+        self.seen_godhuman_user: str = ''
+        self.waiting_for_stock: bool = False
+        self.completed_username: Optional[str] = None
+        self.last_rotate_attempt_mono: float = -1e9
+        self.last_stock_poll_mono: float = -1e9
+        self.stock_empty_notified: bool = False
+
     def mark_auth_invalid(
         self,
         now: float,
@@ -790,6 +861,7 @@ class AccountWatcher:
         self.hops_since_progress = 0
         self.last_join_transition_mono = now
         self.server_prefix_since_mono = None
+        self.seen_godhuman_user = ''
 
     def shift_timers(self, delta: float) -> None:
         """Desloca apenas graces curtos de confirmação quando outra instância bloqueou o loop.
@@ -984,6 +1056,11 @@ class AccountWatcher:
             else None
         )
         telem_alive = telem_fresh and hb_age is not None and hb_age < 45
+
+        if self.waiting_for_stock:
+            self.last_state = 'waiting_stock'
+            self.last_reason = f'conta_pronta ({self.completed_username or "anterior"}); aguardando estoque'
+            return EvaluationDecision(ACTION_NONE, 'waiting_stock', self.last_reason)
 
         if self.auth_invalid:
             recovered_in_game = (
@@ -1479,17 +1556,30 @@ class TermuxWatchdogRunner:
         root: Path = ROOT,
         mac_solve_fn: Optional[Any] = None,
         cookie_verify_fn: Optional[Callable[[Optional[str]], Tuple[str, str]]] = None,
+        rotate_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+        pull_cookie_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+        mark_invalid_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+        inject_cookie_fn: Optional[Callable[..., Dict[str, str]]] = None,
+        relaunch_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+        stop_pkg_fn: Optional[Callable[..., None]] = None,
     ):
         self.config_path = config_path
         self.raw_cfg = load_config(config_path)
         self.wcfg = WatchdogConfig.from_config(self.raw_cfg)
         self.ccfg = ChallengeConfig.from_config(self.raw_cfg)
+        self.arcfg = AutoRotateConfig.from_config(self.raw_cfg)
         self.accounts = dict(select_accounts(self.raw_cfg, accounts_filter))
         self.dry_run = dry_run
         self.verbose = verbose
         self.root = root
         self._mac_solve_fn = mac_solve_fn
         self._cookie_verify_fn = cookie_verify_fn or _verify_local_cookie_status
+        self._rotate_fn = rotate_fn or panel_sync.rotate_finished_on_panel
+        self._pull_cookie_fn = pull_cookie_fn or panel_sync.pull_cookie_from_panel
+        self._mark_invalid_fn = mark_invalid_fn or panel_sync.mark_pulled_invalid_on_panel
+        self._inject_cookie_fn = inject_cookie_fn or login_cookie.inject_cookie_into_package
+        self._relaunch_fn = relaunch_fn or android_local.relaunch_blox_fruits
+        self._stop_pkg_fn = stop_pkg_fn or android_local.stop_package
         self.log_path = root / 'data/watchdog_termux.log'
         self.status_path = root / 'data/watchdog_status.json'
         self.seen_state_path = root / 'data/webhook_seen_state.json'
@@ -1887,6 +1977,386 @@ class TermuxWatchdogRunner:
                     details.append(f'RSS {proc_mb:.0f}MB')
                 suffix = f', {", ".join(details)}' if details else ''
                 self._say(alias, f'Trim de memória enviado ({level}{suffix})')
+
+    def _effective_auto_rotate_config(self) -> AutoRotateConfig:
+        base = self.arcfg
+        if base.explicit_local_override and not base.enabled:
+            return base
+        srv = getattr(self.panel_sync, 'last_server_auto_rotate', None)
+        if isinstance(srv, dict):
+            raw_lvl = _finite_number(srv.get('target_level'))
+            target_level = max(1, min(10000, int(round(raw_lvl)))) if raw_lvl is not None else base.target_level
+            return AutoRotateConfig(
+                enabled=bool(srv.get('enabled', base.enabled)),
+                target_level=target_level,
+                require_godhuman=bool(srv.get('require_godhuman', base.require_godhuman)),
+                auto_pull_next=bool(srv.get('auto_pull_next', base.auto_pull_next)),
+                stock_poll_interval_seconds=base.stock_poll_interval_seconds,
+                explicit_local_override=base.explicit_local_override,
+            )
+        return base
+
+    def _resolve_panel_target(self) -> Tuple[str, str]:
+        base_url = panel_sync.derive_mac_base_url(self.pscfg.url)
+        token = (self.pscfg.token or '').strip()
+        if not token:
+            raw_ps = self.raw_cfg.get('panel_sync') or {}
+            token_file = str(raw_ps.get('token_file') or '').strip()
+            if token_file:
+                tpath = Path(token_file)
+                if not tpath.is_absolute():
+                    tpath = self.root / tpath
+                if tpath.is_file():
+                    token = tpath.read_text(encoding='utf-8', errors='replace').strip()
+        return base_url, token
+
+    def _persist_vm_label_if_assigned(self, assigned_vm: str) -> None:
+        clean_vm = (assigned_vm or '').strip()
+        if not clean_vm:
+            return
+        ps_raw = self.raw_cfg.setdefault('panel_sync', {})
+        cur_vm = str(ps_raw.get('vm_label') or '').strip()
+        if cur_vm == clean_vm and self.pscfg.vm_label == clean_vm:
+            return
+        ps_raw['vm_label'] = clean_vm
+        self.pscfg = panel_sync.PanelSyncConfig.from_config(self.raw_cfg, root=self.root)
+        self.panel_sync.cfg = self.pscfg
+        if not self.dry_run:
+            try:
+                _write_json_atomic(self.config_path, self.raw_cfg)
+            except OSError:
+                pass
+
+    def _switch_to_pulled_account(
+        self,
+        alias: str,
+        acfg: Dict[str, Any],
+        watcher: AccountWatcher,
+        pulled: Dict[str, Any],
+    ) -> Tuple[str, Dict[str, Any]]:
+        pkg = str(acfg.get('roblox_package') or android_local.DEFAULT_ROBLOX_PACKAGE)
+        cookie = str(pulled.get('cookies') or '').strip()
+        if not cookie:
+            raise ValueError('Conta puxada do painel veio sem cookie .ROBLOSECURITY.')
+
+        assigned_vm = str(pulled.get('vm_label') or '').strip()
+        if assigned_vm:
+            self._persist_vm_label_if_assigned(assigned_vm)
+
+        user_info = self._inject_cookie_fn(
+            pkg,
+            cookie,
+            cfg_path=self.config_path,
+            alias=alias,
+        )
+        new_user = str((user_info or {}).get('name') or pulled.get('username') or '').strip()
+        if not new_user:
+            raise ValueError('Não foi possível resolver o username da conta puxada.')
+
+        acfg['username'] = new_user
+        raw_accounts = self.raw_cfg.get('accounts')
+        if isinstance(raw_accounts, dict) and isinstance(raw_accounts.get(alias), dict):
+            raw_accounts[alias]['username'] = new_user
+            if not self.dry_run:
+                try:
+                    _write_json_atomic(self.config_path, self.raw_cfg)
+                except OSError:
+                    pass
+
+        now_mono = time.monotonic()
+        watcher.clear_auth_invalid(now_mono)
+        watcher.waiting_for_stock = False
+        watcher.completed_username = None
+        watcher.stock_empty_notified = False
+        watcher.seen_godhuman_user = ''
+        self._wh_prev_snap.pop(alias, None)
+        self._wh_seen_notifs.pop(alias, None)
+        self._wh_seen_inv_max.pop(alias, None)
+        self._wh_seen_tools.pop(alias, None)
+        self._wh_summary_baseline.pop(alias, None)
+        self._load_webhook_seen_state()
+
+        rep = self._relaunch_fn(acfg, workspace_dir=self.wcfg.workspace_dir)
+        watcher.record_restart(
+            time.monotonic(),
+            device_epoch=rep.get('launch_epoch'),
+            launch_ts=rep.get('launch_ts'),
+        )
+        self._restore_sibling_freeform_windows(alias)
+        return new_user, rep
+
+    def _enter_waiting_stock(
+        self,
+        alias: str,
+        acfg: Dict[str, Any],
+        watcher: AccountWatcher,
+        *,
+        old_user: str,
+        lvl: Optional[int],
+        reason_detail: str,
+    ) -> Dict[str, Any]:
+        pkg = str(acfg.get('roblox_package') or android_local.DEFAULT_ROBLOX_PACKAGE)
+        try:
+            self._stop_pkg_fn(pkg)
+        except Exception as err:
+            self._say(alias, f'Aviso ao parar {pkg} aguardando estoque: {err}')
+        watcher.waiting_for_stock = True
+        watcher.completed_username = old_user
+        watcher.last_stock_poll_mono = time.monotonic()
+        if not watcher.stock_empty_notified:
+            watcher.stock_empty_notified = True
+            self._say(
+                alias,
+                f'Conta {old_user} finalizada (Lv {lvl or 2800} + Godhuman -> Pronta)! '
+                f'{reason_detail} VM pausada aguardando nova conta no estoque.',
+            )
+            log_event(
+                self.log_path,
+                'auto_rotate_waiting_stock',
+                alias=alias,
+                username=old_user,
+                level=lvl,
+                detail=reason_detail,
+            )
+            self.notifier.notify_watchdog_event(
+                alias=alias,
+                username=old_user,
+                event_title='🏁 Conta Pronta — Aguardando Estoque',
+                reason=f'Conta {old_user} bateu Lv {lvl or 2800} + Godhuman e foi movida para Pronta. {reason_detail}',
+                severity='success',
+            )
+        return {
+            'state': 'waiting_stock',
+            'action': ACTION_AUTO_ROTATE,
+            'mode': 'waiting_stock',
+            'completed_username': old_user,
+        }
+
+    def _handle_auto_rotate_finished(
+        self,
+        alias: str,
+        acfg: Dict[str, Any],
+        watcher: AccountWatcher,
+        snap: ProgressSnapshot,
+        ar_cfg: AutoRotateConfig,
+        now: float,
+    ) -> Optional[Dict[str, Any]]:
+        if (now - watcher.last_rotate_attempt_mono) < 20.0:
+            return None
+        base_url, token = self._resolve_panel_target()
+        if not base_url or not token:
+            return None
+        watcher.last_rotate_attempt_mono = now
+        t0 = time.monotonic()
+
+        old_user = (snap.username or str(acfg.get('username') or '')).strip()
+        if not old_user:
+            return None
+        lvl = int(round(snap.level)) if snap.level is not None else None
+        vm_label = str(self.pscfg.vm_label or '').strip()
+        if vm_label.upper() == 'AUTO':
+            vm_label = ''
+
+        fstyle, fmast, fstyles = panel_sync.extract_fighting_style(snap.tools, snap.tool_tooltips)
+        if not fstyle and snapshot_has_godhuman(snap):
+            fstyle = 'Godhuman'
+
+        # Garante que os últimos dados (level 2800, GHM, frutas/itens) cheguem ao painel antes de promover
+        if not getattr(self.panel_sync, '_custom_sender', True):
+            try:
+                final_payload = panel_sync.extract_account_telemetry(
+                    snap,
+                    alias=alias,
+                    acfg=acfg,
+                    vm_label=vm_label,
+                    watchdog_state='completed',
+                )
+                panel_sync._post_sync_payload_json(self.pscfg.url, token, final_payload, timeout=self.pscfg.timeout_seconds)
+            except Exception:
+                pass
+
+        try:
+            rot_res = self._rotate_fn(
+                base_url,
+                token,
+                username=old_user,
+                vm_label=vm_label,
+                level=lvl,
+                fighting_style=fstyle,
+                fighting_style_mastery=fmast,
+                fighting_styles=fstyles,
+                pull_next=ar_cfg.auto_pull_next,
+            )
+        except Exception as err:
+            self._say(alias, f'Aviso ao finalizar/rotacionar {old_user} no painel: {err}')
+            log_event(self.log_path, 'auto_rotate_panel_error', alias=alias, username=old_user, error=str(err))
+            return None
+
+        if not ar_cfg.auto_pull_next:
+            res = self._enter_waiting_stock(
+                alias,
+                acfg,
+                watcher,
+                old_user=old_user,
+                lvl=lvl,
+                reason_detail='Auto-puxar nova conta está desativado.',
+            )
+            self._shift_sibling_timers(alias, time.monotonic() - t0)
+            return res
+
+        candidate = rot_res.get('next_account')
+        if not isinstance(candidate, dict) or not candidate.get('cookies'):
+            res = self._enter_waiting_stock(
+                alias,
+                acfg,
+                watcher,
+                old_user=old_user,
+                lvl=lvl,
+                reason_detail='Nenhuma conta livre no estoque.',
+            )
+            self._shift_sibling_timers(alias, time.monotonic() - t0)
+            return res
+
+        for attempt in range(3):
+            cand_user = str(candidate.get('username') or '').strip()
+            try:
+                new_user, rep = self._switch_to_pulled_account(alias, acfg, watcher, candidate)
+                self._shift_sibling_timers(alias, time.monotonic() - t0)
+                self._say(
+                    alias,
+                    f'AUTO-TROCA CONCLUÍDA: {old_user} (Lv {lvl} + Godhuman) -> Pronta | '
+                    f'Nova conta iniciada do estoque: {new_user} (VM={self.pscfg.vm_label or vm_label})',
+                )
+                log_event(
+                    self.log_path,
+                    'auto_rotate_completed',
+                    alias=alias,
+                    old_username=old_user,
+                    new_username=new_user,
+                    level=lvl,
+                    relaunch=rep,
+                )
+                self.notifier.notify_watchdog_event(
+                    alias=alias,
+                    username=old_user,
+                    event_title='🏁 Meta atingida — Conta Pronta & Nova Conta Iniciada',
+                    reason=f'{old_user} bateu Lv {lvl} + Godhuman -> Pronta. VM puxou {new_user} do estoque para upar do zero.',
+                    severity='success',
+                )
+                return {
+                    'state': 'rotated',
+                    'action': ACTION_AUTO_ROTATE,
+                    'mode': 'rotated',
+                    'old_username': old_user,
+                    'new_username': new_user,
+                    'relaunch': rep,
+                }
+            except login_cookie.CookieRejectedError as rerr:
+                self._say(alias, f'Cookie rejeitado para clone do estoque "{cand_user}": {rerr}')
+                log_event(
+                    self.log_path,
+                    'auto_rotate_pulled_cookie_invalid',
+                    alias=alias,
+                    username=cand_user,
+                    error=str(rerr),
+                )
+                if cand_user:
+                    try:
+                        hs = 'moderada' if rerr.http_status == 403 else 'cookie_invalido'
+                        self._mark_invalid_fn(base_url, token, username=cand_user, health_status=hs, detail=str(rerr))
+                    except Exception:
+                        pass
+                if attempt < 2:
+                    try:
+                        candidate = self._pull_cookie_fn(base_url, token, vm_label=vm_label)
+                        continue
+                    except Exception:
+                        candidate = None
+                        break
+            except Exception as err:
+                self._say(alias, f'Erro transitório ao iniciar {cand_user or "nova conta"}: {err}')
+                log_event(self.log_path, 'auto_rotate_switch_error', alias=alias, username=cand_user, error=str(err))
+                break
+
+        res = self._enter_waiting_stock(
+            alias,
+            acfg,
+            watcher,
+            old_user=old_user,
+            lvl=lvl,
+            reason_detail='Sem clone válido disponível no momento; tentando novamente.',
+        )
+        self._shift_sibling_timers(alias, time.monotonic() - t0)
+        return res
+
+    def _try_pull_and_start_from_stock(
+        self,
+        alias: str,
+        acfg: Dict[str, Any],
+        watcher: AccountWatcher,
+        ar_cfg: AutoRotateConfig,
+        now: float,
+    ) -> Optional[Dict[str, Any]]:
+        if not ar_cfg.auto_pull_next:
+            return None
+        if (now - watcher.last_stock_poll_mono) < ar_cfg.stock_poll_interval_seconds:
+            return None
+        base_url, token = self._resolve_panel_target()
+        if not base_url or not token:
+            return None
+        watcher.last_stock_poll_mono = now
+        vm_label = str(self.pscfg.vm_label or '').strip()
+        if vm_label.upper() == 'AUTO':
+            vm_label = ''
+        t0 = time.monotonic()
+
+        for attempt in range(3):
+            try:
+                candidate = self._pull_cookie_fn(base_url, token, vm_label=vm_label)
+            except Exception:
+                return None
+            cand_user = str(candidate.get('username') or '').strip()
+            try:
+                old_user = watcher.completed_username or str(acfg.get('username') or '')
+                new_user, rep = self._switch_to_pulled_account(alias, acfg, watcher, candidate)
+                self._shift_sibling_timers(alias, time.monotonic() - t0)
+                self._say(alias, f'Nova conta encontrada no estoque: {new_user} — iniciando farm do zero!')
+                log_event(
+                    self.log_path,
+                    'auto_rotate_resumed_from_stock',
+                    alias=alias,
+                    old_username=old_user,
+                    new_username=new_user,
+                    relaunch=rep,
+                )
+                self.notifier.notify_watchdog_event(
+                    alias=alias,
+                    username=new_user,
+                    event_title='🚀 Nova conta puxada do estoque',
+                    reason=f'Estoque reabastecido: VM iniciou {new_user} (anterior: {old_user}).',
+                    severity='success',
+                )
+                return {
+                    'state': 'rotated',
+                    'action': ACTION_AUTO_ROTATE,
+                    'mode': 'resumed_from_stock',
+                    'old_username': old_user,
+                    'new_username': new_user,
+                    'relaunch': rep,
+                }
+            except login_cookie.CookieRejectedError as rerr:
+                if cand_user:
+                    try:
+                        hs = 'moderada' if rerr.http_status == 403 else 'cookie_invalido'
+                        self._mark_invalid_fn(base_url, token, username=cand_user, health_status=hs, detail=str(rerr))
+                    except Exception:
+                        pass
+                if attempt >= 2:
+                    return None
+            except Exception as err:
+                self._say(alias, f'Erro ao ativar nova conta do estoque ({cand_user}): {err}')
+                return None
+        return None
 
     def _resolve_mac_challenge_target(self) -> Tuple[str, str]:
         if not self.ccfg.use_mac:
@@ -2369,6 +2839,8 @@ class TermuxWatchdogRunner:
 
             snap = decision.snapshot or watcher.latest_snapshot
             if snap is not None and decision.snapshot is not None:
+                if snapshot_has_godhuman(decision.snapshot):
+                    watcher.seen_godhuman_user = decision.snapshot.username.strip().lower()
                 self._process_webhook_telemetry(alias, acfg, snap, now)
                 self.panel_sync.sync_snapshot(
                     snap,
@@ -2473,6 +2945,59 @@ class TermuxWatchdogRunner:
 
             snap = decision.snapshot or watcher.latest_snapshot
             lvl = int(snap.level) if (snap and snap.level is not None) else None
+            ar_cfg = self._effective_auto_rotate_config()
+
+            if watcher.waiting_for_stock:
+                if not self.dry_run and blocking_sibling is None:
+                    resumed = self._try_pull_and_start_from_stock(alias, acfg, watcher, ar_cfg, now)
+                    if resumed is not None:
+                        launched_in_cycle = alias
+                        status_accounts[alias]['state'] = resumed['state']
+                        status_accounts[alias]['action'] = resumed['action']
+                        status_accounts[alias]['username'] = acfg.get('username')
+                        summary[alias] = resumed
+                        continue
+                summary[alias] = {'state': 'waiting_stock', 'action': ACTION_NONE}
+                continue
+
+            if (
+                not self.dry_run
+                and ar_cfg.enabled
+                and self.panel_sync.enabled
+                and decision.snapshot is not None
+                and is_snapshot_farm_complete(
+                    decision.snapshot,
+                    target_level=ar_cfg.target_level,
+                    require_godhuman=ar_cfg.require_godhuman,
+                    seen_godhuman_same_user=(
+                        bool(watcher.seen_godhuman_user)
+                        and watcher.seen_godhuman_user == decision.snapshot.username.strip().lower()
+                    ),
+                )
+            ):
+                if blocking_sibling is not None:
+                    wait_msg = f'Meta atingida (Lv {lvl} + Godhuman); aguardando {blocking_sibling} entrar antes de trocar conta'
+                    if self.verbose:
+                        self._say(alias, wait_msg)
+                    status_accounts[alias]['action'] = 'waiting_sibling'
+                    status_accounts[alias]['reason'] = wait_msg
+                    summary[alias] = {
+                        'state': decision.state,
+                        'action': 'waiting_sibling',
+                        'waiting_for': blocking_sibling,
+                    }
+                    continue
+                rot_outcome = self._handle_auto_rotate_finished(
+                    alias, acfg, watcher, decision.snapshot, ar_cfg, now
+                )
+                if rot_outcome is not None:
+                    if rot_outcome.get('mode') == 'rotated':
+                        launched_in_cycle = alias
+                    status_accounts[alias]['state'] = rot_outcome['state']
+                    status_accounts[alias]['action'] = rot_outcome['action']
+                    status_accounts[alias]['username'] = acfg.get('username')
+                    summary[alias] = rot_outcome
+                    continue
 
             if decision.action == ACTION_LOCAL_CHALLENGE:
                 act = self._handle_local_challenge(alias, acfg, watcher, probe, decision.reason)

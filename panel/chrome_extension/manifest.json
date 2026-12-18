@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "VSPhone Roblox Cookie Bridge & Auto Creator",
+  "version": "2.0.3",
+  "description": "Piloto semi-automático de cadastro Roblox + captura automática de .ROBLOSECURITY e limpeza sem logout integrados ao Painel VSPhone (:8788).",
+  "permissions": [
+    "cookies",
+    "browsingData",
+    "tabs",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://*.roblox.com/*",
+    "http://*.roblox.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.roblox.com/*",
+        "http://*.roblox.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "VSPhone Roblox Auto Creator",
+    "default_popup": "popup.html"
+  }
+}

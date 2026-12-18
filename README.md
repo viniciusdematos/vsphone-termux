@@ -81,7 +81,23 @@ O comando compila `panel/press_hold.swift` em `panel/data/native/press-hold` e c
 
 ---
 
-## 5. Segurança de credenciais no GitHub
+## 5. Criador de Contas Roblox + Piloto Semi-Auto no Chrome + Barra Flutuante no Mac
+
+O Painel VSPhone (`:8788`) inclui um criador integrado (100% Python stdlib + extensão Chrome MV3 + barra flutuante nativa Swift `NSPanel`/`WKWebView` sempre no topo sobre o seu navegador):
+
+1. Clique em **Barra Flutuante** no topo do Painel (`http://127.0.0.1:8788/`) ou dê duplo clique em `BARRA CRIADOR ROBLOX.command`.
+2. **(Para habilitar o Piloto Semi-Auto, capturar `.ROBLOSECURITY` automaticamente e apagar cookies sem logout no Chrome):** abra `chrome://extensions`, ative **Modo do desenvolvedor**, clique em **Carregar sem compactação** e selecione a pasta `panel/chrome_extension/` (se já tinha carregado antes, clique no botão **Recarregar** da extensão para ativar a v2.0.0). O Painel grava automaticamente `panel/chrome_extension/bridge_config.json` (no `.gitignore`) com o token local.
+3. Na aba **Criador & Contas Novas**, importe sua fila de e-mails (colando texto, enviando `.xlsx`/`.csv`/`.txt`, ou em 1 clique a partir da fila local do Mac).
+4. **Modo Piloto Semi-Auto (recomendado):** clique em **Iniciar Piloto Auto** na Barra Flutuante, no Painel ou no ícone da extensão no Chrome:
+   - A extensão limpa cookies locais do Roblox **sem chamar logout**, abre `https://www.roblox.com/CreateAccount`, preenche data de nascimento, usuário (trocando automaticamente se estiver ocupado) e senha e envia o cadastro.
+   - Quando aparecer CAPTCHA / FunCaptcha, o piloto pausa e avisa no banner da aba para você resolver direto no navegador (ele nunca interage com desafios anti-bot).
+   - Assim que o login concluir, o `.ROBLOSECURITY` é capturado automaticamente; se **Vincular e verificar e-mail via IMAP** estiver marcado, o piloto abre `/my/account#!/info`, preenche o e-mail da fila, aguarda o link/código via IMAP (`smakmail`/`plovmail`) e conclui a verificação.
+   - A conta é salva **direto em `estoque`** (pronta para `vsphone login --from-panel`), os cookies locais são limpos sem logout e o próximo cadastro da fila abre automaticamente.
+5. **Modo manual/assistido:** todos os botões de cópia, **Ler IMAP**, **Apagar Cookies** e **Concluir e Próxima Conta** continuam funcionando normalmente na Barra Flutuante e no Painel.
+
+---
+
+## 6. Segurança de credenciais no GitHub
 
 Os arquivos sensíveis estão todos no `.gitignore` e **nunca** vão para o GitHub:
 - `panel/data/` (SQLite `accounts.sqlite3` e `sync_token.txt`)
@@ -90,7 +106,7 @@ Os arquivos sensíveis estão todos no `.gitignore` e **nunca** vão para o GitH
 
 ---
 
-## 6. Testes locais
+## 7. Testes locais
 
 ```bash
 python3 -m unittest discover -s tests -v

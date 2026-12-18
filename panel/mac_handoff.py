@@ -140,6 +140,10 @@ def run_manual_mac_handoff(
                 roblox_mac.quit_roblox_player()
             except Exception:
                 pass
+            try:
+                roblox_mac.clear_shared_studio_keychain()
+            except Exception:
+                pass
 
 
 class MacHandoffManager:
